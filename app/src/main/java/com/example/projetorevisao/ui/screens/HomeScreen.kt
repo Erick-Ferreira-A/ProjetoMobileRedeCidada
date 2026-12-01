@@ -15,6 +15,8 @@ import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.contentDescription
 import com.example.projetorevisao.ui.designsystem.RcPrimaryButton
+import com.example.projetorevisao.ui.designsystem.RcSecondaryButton
+import com.example.projetorevisao.ui.theme.RcTheme
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyRow
@@ -220,11 +222,21 @@ fun CitizenHomeScreen(
                 }
 
                 item(key = "disclaimer") {
-                    Text(
-                        "Relatos de moradores. Não são confirmados pela polícia.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Relatos de moradores. Não são confirmados pela polícia.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (viewModel.incidentsSyncFailed) {
+                            RcTextButton("Tentar de novo", onClick = viewModel::refreshPublicApis)
+                        }
+                    }
                 }
 
                 items(visibleAlerts, key = { it.id }) { incident ->
@@ -336,13 +348,10 @@ fun CitizenHomeScreen(
             incident = selectedIncident,
             onDismiss = { viewModel.openIncidentDetail(null) },
             onConfirm = { viewModel.confirmIncident(selectedIncident.id) },
+            onShare = { context.shareIncident(selectedIncident) },
             actionMessage = viewModel.incidentActionMessage,
             onReport = { reason, details, done -> viewModel.reportIncident(selectedIncident.id, reason, details, done) },
-            onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) },
-            onSosClick = {
-                viewModel.openIncidentDetail(null)
-                onSosClick()
-            }
+            onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) }
         )
     }
 }
@@ -568,6 +577,7 @@ private fun ReportIncidentDialog(onDismiss: () -> Unit, onSubmit: (ReportReason,
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { reason = option }
                     ) {
                         androidx.compose.material3.RadioButton(selected = reason == option, onClick = { reason = option })
@@ -628,27 +638,26 @@ private fun InteractiveIncidentMapCard(
 
 @Composable
 private fun IncidentStatusFeedbackBar(
-    status: IncidentStatus,
+    @Suppress("UNUSED_PARAMETER") status: IncidentStatus,
     authority: String
 ) {
     // Ninguém atualiza o andamento dos relatos: mostramos só a origem e o aviso de que não vai à polícia.
-    val statusColor = BrandOrange
     Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = statusColor.copy(alpha = 0.10f),
-        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.30f)),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "RELATADO POR MORADOR",
                 style = MaterialTheme.typography.labelSmall,
-                color = statusColor,
+                color = RcTheme.colors.accentText,
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
                 text = authority.ifBlank { "Não é enviado à polícia. Em perigo, ligue 190." },
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -659,14 +668,14 @@ private fun IncidentStatusFeedbackBar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IncidentDetailBottomSheet(
+internal fun IncidentDetailBottomSheet(
     incident: IncidentAlert,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    onShare: () -> Unit,
     actionMessage: String?,
     onReport: (ReportReason, String, () -> Unit) -> Unit,
-    onBlockAuthor: () -> Unit,
-    onSosClick: () -> Unit
+    onBlockAuthor: () -> Unit
 ) {
     var showReportDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
@@ -708,12 +717,12 @@ private fun IncidentDetailBottomSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = incident.category.tone.color
+                    color = incident.category.tone.container,
+                    contentColor = incident.category.tone.color
                 ) {
                     Text(
                         text = incident.effectiveBadgeTitle,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
@@ -745,8 +754,8 @@ private fun IncidentDetailBottomSheet(
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = CitizenStatusColors.insight.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, CitizenStatusColors.insight.copy(alpha = 0.35f)),
+                color = RcTone.INFO.container,
+                border = BorderStroke(1.dp, RcTone.INFO.color.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -754,17 +763,17 @@ private fun IncidentDetailBottomSheet(
                     verticalAlignment = Alignment.Top
                 ) {
                     Icon(
-                        imageVector = CitizenIcons.SparklesAi,
+                        imageVector = CitizenIcons.Shield,
                         contentDescription = null,
-                        tint = CitizenStatusColors.insight,
+                        tint = RcTone.INFO.color,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                        text = "Dica de segurança",
+                            text = "Orientação de segurança",
                             style = MaterialTheme.typography.labelLarge,
-                            color = CitizenStatusColors.insight,
+                            color = RcTone.INFO.color,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -797,55 +806,41 @@ private fun IncidentDetailBottomSheet(
                 }
             }
 
+            // Ações principais (TELAS §2.4): sem botão SOS colado aqui para evitar toque acidental (H5).
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                RcPrimaryButton(
+                    text = if (incident.userConfirmed) "✓ Você viu (${incident.confirmations})" else "Também vi (${incident.confirmations})",
                     onClick = onConfirm,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = CitizenIcons.ThumbUp,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (incident.userConfirmed) "Você confirmou (${incident.confirmations})" else "Eu também vi (${incident.confirmations})")
-                }
-
-                Button(
-                    onClick = onSosClick,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CitizenStatusColors.critical,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(
-                        imageVector = CitizenIcons.PhoneCall,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Acionar SOS", fontWeight = FontWeight.Bold)
-                }
+                    modifier = Modifier.weight(1f)
+                )
+                RcSecondaryButton(
+                    text = "Compartilhar",
+                    onClick = onShare,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             actionMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(it, color = RcTheme.colors.critical, style = MaterialTheme.typography.bodySmall)
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                androidx.compose.material3.TextButton(onClick = { showReportDialog = true }) {
-                    Text("Denunciar relato", color = MaterialTheme.colorScheme.error)
+                androidx.compose.material3.TextButton(
+                    onClick = { showReportDialog = true },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Denunciar relato", color = RcTheme.colors.critical)
                 }
-                androidx.compose.material3.TextButton(onClick = { showBlockDialog = true }) {
+                androidx.compose.material3.TextButton(
+                    onClick = { showBlockDialog = true },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Bloquear quem publicou", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -8,8 +8,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -21,9 +25,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -37,6 +44,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -77,7 +85,12 @@ fun IncidentMediaViewer(media: List<IncidentMedia>, startIndex: Int, onDismiss: 
                     .padding(top = 40.dp, end = 16.dp)
             ) {
                 IconButton(onClick = onDismiss) {
-                    Text("✕", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Icon(
+                        imageVector = CitizenIcons.Close,
+                        contentDescription = "Fechar visualizador",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
             if (media.size > 1) {
@@ -101,9 +114,16 @@ fun IncidentMediaViewer(media: List<IncidentMedia>, startIndex: Int, onDismiss: 
 
 @Composable
 private fun ZoomableRemoteImage(url: String) {
-    val image by produceState<ImageBitmap?>(initialValue = null, url) {
-        val bytes = BackendHttp.downloadBytes(url) ?: return@produceState
-        value = withContext(Dispatchers.Default) {
+    var retryKey by remember(url) { mutableIntStateOf(0) }
+    var failed by remember(url, retryKey) { mutableStateOf(false) }
+    val image by produceState<ImageBitmap?>(initialValue = null, url, retryKey) {
+        failed = false
+        val bytes = BackendHttp.downloadBytes(url)
+        if (bytes == null) {
+            failed = true
+            return@produceState
+        }
+        val decoded = withContext(Dispatchers.Default) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1
@@ -111,6 +131,7 @@ private fun ZoomableRemoteImage(url: String) {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?.asImageBitmap()
         }
+        if (decoded == null) failed = true else value = decoded
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -138,10 +159,10 @@ private fun ZoomableRemoteImage(url: String) {
         contentAlignment = Alignment.Center
     ) {
         val bitmap = image
-        if (bitmap == null) {
-            CircularProgressIndicator(color = Color.White)
-        } else {
-            Image(
+        when {
+            failed -> MediaLoadError("Não foi possível carregar esta foto.") { retryKey++ }
+            bitmap == null -> CircularProgressIndicator(color = Color.White)
+            else -> Image(
                 bitmap = bitmap,
                 contentDescription = "Foto do relato",
                 contentScale = ContentScale.Fit,
@@ -155,25 +176,51 @@ private fun ZoomableRemoteImage(url: String) {
 
 @Composable
 private fun VideoPlayer(url: String) {
-    var loading by remember { mutableStateOf(true) }
+    var retryKey by remember(url) { mutableIntStateOf(0) }
+    var loading by remember(url, retryKey) { mutableStateOf(true) }
+    var failed by remember(url, retryKey) { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                VideoView(context).apply {
-                    val controller = MediaController(context)
-                    controller.setAnchorView(this)
-                    setMediaController(controller)
-                    setOnPreparedListener {
-                        loading = false
-                        start()
-                    }
-                    setVideoURI(Uri.parse(url))
-                }
-            },
-            onRelease = { it.stopPlayback() }
-        )
-        if (loading) CircularProgressIndicator(color = Color.White)
+        if (failed) {
+            MediaLoadError("Não foi possível reproduzir este vídeo.") { retryKey++ }
+        } else {
+            key(retryKey) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        VideoView(context).apply {
+                            val controller = MediaController(context)
+                            controller.setAnchorView(this)
+                            setMediaController(controller)
+                            setOnPreparedListener {
+                                loading = false
+                                start()
+                            }
+                            setOnErrorListener { _, _, _ ->
+                                loading = false
+                                failed = true
+                                true
+                            }
+                            setVideoURI(Uri.parse(BackendHttp.absoluteUrl(url)))
+                        }
+                    },
+                    onRelease = { it.stopPlayback() }
+                )
+            }
+            if (loading) CircularProgressIndicator(color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun MediaLoadError(message: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = onRetry) { Text("Tentar de novo", color = Color.White) }
     }
 }
 

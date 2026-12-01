@@ -1,14 +1,14 @@
 # Rede Cidadã — contexto atual (para continuar em outro chat)
 
-Atualizado em 25/11/2026. O código prevalece sobre este resumo.
+Atualizado em 01/12/2026. O código prevalece sobre este resumo.
 
 ## Onde está o trabalho
-- Repositório: `Erick-Ferreira-A/ProjetoMobileRedeCidada`. Servidor e back-end são do **Fred** (Ktor no Railway; produção ainda em SQLite).
-- **Postgres em produção desde 25/11/2026** (PR #8): Flyway, FKs, dados do SQLite copiados. Servidor local: `.\gradlew.bat :server:runLocal` (Postgres embutido). Guia da troca: `server/MIGRACAO_POSTGRES.md`.
-- **Play Store:** pendências em `CHECKLIST_PLAY_STORE.md` (dependem de Marnes, Fred e Erick). Versão de loja 1.0.1 (`versionCode 2`), imagens em `loja/`. O Claude não altera telas: os ajustes sugeridos para o Erick estão no bloco 2 do checklist.
-- Redesign das telas: branch `agent/claude-design-system`, **PR #7** aberto para a `main`, aguardando revisão do Fred (PR #6 fechado, conteúdo incluído no #7).
+- Repositório: `Erick-Ferreira-A/ProjetoMobileRedeCidada`. Servidor e back-end são do **Fred** (Ktor + **Postgres em produção no Railway** desde 25/11/2026; validado em 01/12 via `/api/v1/integrations/health`, `HTTP 206 Partial Content` nos vídeos e 8 relatos migrados).
+- **PRs #7, #8 (Postgres) e #9 (loja 1.0.1)** já estão mesclados na `main` (`603a000`). Servidor local: `.\gradlew.bat :server:runLocal` (Postgres embutido). Guia da troca: `server/MIGRACAO_POSTGRES.md`.
+- **Fase 1 da Análise Heurística (01/12/2026):** concluída localmente na branch `agent/antigravity-fase1-heuristica-critica` (`versionCode 3` / `1.0.2`), aguardando aprovação para push/PR. Corrigidos: score 0 ("Em revisão") no Perfil, remoção de CPF/RG no Editar Perfil + confirmação de descarte/saída, Onboarding sem promessa falsa de IA ("92%") e SOS ilustrativo, Relatar com `RcAccentButton` (texto escuro em laranja) + card anônimo legível + botões Foto/Vídeo/Galeria sem quebra + dica LGPD + confirmação ao fechar rascunho, Detalhe do Alerta com badge corrigida no escuro + sem ícone de IA + sem SOS colado, Vídeos com SOS isolado (48 dp, som no trilho) + retry + loading/erro de rede + detalhe sobre a aba, MediaViewer com erro/retry, Login com `imePadding`/`onDone`/checkboxes 48 dp, SOS com confirmação ao remover guardião.
+- **Play Store:** pendências em `CHECKLIST_PLAY_STORE.md` (dependem de Marnes, Fred e Erick). Versão atual na branch: `1.0.2` (`versionCode 3`), imagens em `loja/`.
 - Pasta do projeto (desde 24/11/2026): `C:\Users\Erick Rondonia\Documents\REDE CIDADA\`. Repo em `01_app\ProjetoMobileRedeCidada` (abrir este caminho no Android Studio). Índice em `00_LEIA-ME.md`; decisões, changelog, aprendizados, pendências e rotina de sessão em `08_conhecimento\`.
-- APKs de teste (não vão para o git): `C:\Users\Erick Rondonia\Documents\REDE CIDADA\03_apks\` — último: `RedeCidada-teste-2026-11-25-v9.apk` (mapa no estilo do app e vídeos tocando; versão para a avaliação heurística), apontando para o servidor do Railway.
+- APKs de teste (não vão para o git): `C:\Users\Erick Rondonia\Documents\REDE CIDADA\03_apks\` — último: `RedeCidada-teste-2026-12-01-v10.apk` (Fase 1 da Análise Heurística, `versionCode 3` / `1.0.2`), apontando para o servidor do Railway.
 - Gerar APK de teste: `.\gradlew.bat :app:assembleDebug -PBACKEND_URL=https://projetomobileredecidada-production.up.railway.app/api/v1` (com o workaround de loopback da skill `rede-cidada-validacao-mobile`).
 
 ## Documentos que mandam
@@ -47,12 +47,12 @@ Atualizado em 25/11/2026. O código prevalece sobre este resumo.
 - Play Store pela conta do professor; teste fechado com 15 pessoas (ver `CHECKLIST_PLAY_STORE.md`).
 
 ## Próximos passos sugeridos
-1. Fred revisar e mesclar o PR #7.
-2. Resolver o cadastro (pegar a mensagem de erro do celular).
-3. Redesenhar Relatar (3 passos), Detalhe do alerta e Mobilidade conforme `TELAS.md`.
-4. Trocar a produção para Postgres (`server/MIGRACAO_POSTGRES.md`); depois R2 + backup + push, comentários, menções, avaliação de notícia e score real.
+1. Push e PR da branch `agent/antigravity-fase1-heuristica-critica` (após validação do APK v10 pelo Erick).
+2. **Fase 2:** Redesenhar Relatar (3 passos com pino arrastável), Mapa OSM sem reload + clustering + pull-to-refresh e Detalhe do alerta com linha do tempo e comentários reais no Postgres.
+3. **Fase 3:** Vídeos/Reels v2 (algoritmo adaptativo em camadas sincronizado com raio do mapa + trajetos salvos + Media3 ExoPlayer + compressão Media3 Transformer).
+4. **Fases 4 e 5:** Push Notifications (FCM + Postgres V2) + **Trajetos Salvos no Mapa com alerta de perigo** (Postgres V3 / PostGIS).
+5. **Fase 6:** **Mobilidade Inteligente** (EMTU + SPTrans + Trilhos + monitor oficial/IA de paralisações/greves por regiões afetadas) + fechamento UX (SOS, Login, Perfil/`profiles`/`trust_events`).
 
 ## Testes e regras
-- Servidor no branch do Postgres: 36 testes (Postgres embutido, sem Docker) em 25/11/2026.
-- `.\gradlew.bat assembleDebug test lint`: app 17 testes, servidor 33, lint 0 erros (25/11/2026). Repetido no caminho novo em 24/11/2026 22:54: tudo passou, lint 0 erros / 51 warnings / 2 hints (linha de base de warnings).
+- **01/12/2026 (Fase 1, `agent/antigravity-fase1-heuristica-critica`):** `.\gradlew.bat test lint` passou — `:app` 17 testes, `:server` 36 testes (Postgres embutido), lint 0 erros / 56 warnings / 2 hints. Telas validadas no emulador `Pixel_8` (claro e escuro) via `android` CLI `1.1.16919734`.
 - Nunca tocar em SOS/190 nem publicar relato real em teste; no emulador, conferir o foco do app antes de cada toque (skill de validação).

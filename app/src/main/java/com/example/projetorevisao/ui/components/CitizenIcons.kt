@@ -1073,5 +1073,145 @@ object CitizenIcons {
             }
         }
     }
+
+    val Close: ImageVector by lazy {
+        materialSymbol("Close") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(19f, 6.41f)
+                lineTo(17.59f, 5f)
+                lineTo(12f, 10.59f)
+                lineTo(6.41f, 5f)
+                lineTo(5f, 6.41f)
+                lineTo(10.59f, 12f)
+                lineTo(5f, 17.59f)
+                lineTo(6.41f, 19f)
+                lineTo(12f, 13.41f)
+                lineTo(17.59f, 19f)
+                lineTo(19f, 17.59f)
+                lineTo(13.41f, 12f)
+                close()
+            }
+        }
+    }
+
+    val PhotoLibrary: ImageVector by lazy {
+        materialSymbol("PhotoLibrary") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(21f, 19f)
+                verticalLineTo(5f)
+                curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
+                horizontalLineTo(5f)
+                curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+                verticalLineToRelative(14f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(14f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
+                close()
+                moveTo(8.5f, 13.5f)
+                lineToRelative(2.5f, 3.01f)
+                lineTo(14.5f, 12f)
+                lineToRelative(4.5f, 6f)
+                horizontalLineTo(5f)
+                lineToRelative(3.5f, -4.5f)
+                close()
+            }
+        }
+    }
+
+    val VolumeUp: ImageVector by lazy {
+        materialSymbol("VolumeUp") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(3f, 9f)
+                verticalLineToRelative(6f)
+                horizontalLineToRelative(4f)
+                lineToRelative(5f, 5f)
+                verticalLineTo(4f)
+                lineTo(7f, 9f)
+                horizontalLineTo(3f)
+                close()
+                moveTo(16.5f, 12f)
+                curveToRelative(0f, -1.77f, -1.02f, -3.29f, -2.5f, -4.03f)
+                verticalLineToRelative(8.05f)
+                curveToRelative(1.48f, -0.73f, 2.5f, -2.25f, 2.5f, -4.02f)
+                close()
+                moveTo(14f, 3.23f)
+                verticalLineToRelative(2.06f)
+                curveToRelative(2.89f, 0.86f, 5f, 3.54f, 5f, 6.71f)
+                reflectiveCurveToRelative(-2.11f, 5.85f, -5f, 6.71f)
+                verticalLineToRelative(2.06f)
+                curveToRelative(4.01f, -0.91f, 7f, -4.49f, 7f, -8.77f)
+                reflectiveCurveToRelative(-2.99f, -7.86f, -7f, -8.77f)
+                close()
+            }
+        }
+    }
+
+    val VolumeOff: ImageVector by lazy {
+        materialSymbol("VolumeOff") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16.5f, 12f)
+                curveToRelative(0f, -1.77f, -1.02f, -3.29f, -2.5f, -4.03f)
+                verticalLineToRelative(2.21f)
+                lineToRelative(2.45f, 2.45f)
+                curveToRelative(0.03f, -0.2f, 0.05f, -0.41f, 0.05f, -0.63f)
+                close()
+                moveTo(19f, 12f)
+                curveToRelative(0f, 0.94f, -0.2f, 1.82f, -0.54f, 2.64f)
+                lineToRelative(1.51f, 1.51f)
+                curveTo(20.63f, 14.91f, 21f, 13.5f, 21f, 12f)
+                curveToRelative(0f, -4.28f, -2.99f, -7.86f, -7f, -8.77f)
+                verticalLineToRelative(2.06f)
+                curveToRelative(2.89f, 0.86f, 5f, 3.54f, 5f, 6.71f)
+                close()
+                moveTo(4.27f, 3f)
+                lineTo(3f, 4.27f)
+                lineTo(7.73f, 9f)
+                horizontalLineTo(3f)
+                verticalLineToRelative(6f)
+                horizontalLineToRelative(4f)
+                lineToRelative(5f, 5f)
+                verticalLineToRelative(-6.73f)
+                lineToRelative(4.25f, 4.25f)
+                curveToRelative(-0.67f, 0.52f, -1.42f, 0.93f, -2.25f, 1.18f)
+                verticalLineToRelative(2.06f)
+                curveToRelative(1.38f, -0.31f, 2.63f, -0.95f, 3.69f, -1.81f)
+                lineTo(19.73f, 21f)
+                lineTo(21f, 19.73f)
+                lineToRelative(-9f, -9f)
+                lineTo(4.27f, 3f)
+                close()
+                moveTo(12f, 4f)
+                lineTo(9.91f, 6.09f)
+                lineTo(12f, 8.18f)
+                verticalLineTo(4f)
+                close()
+            }
+        }
+    }
+
+    val MoreHoriz: ImageVector by lazy {
+        materialSymbol("MoreHoriz") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6f, 10f)
+                curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+                reflectiveCurveToRelative(0.9f, 2f, 2f, 2f)
+                reflectiveCurveToRelative(2f, -0.9f, 2f, -2f)
+                reflectiveCurveToRelative(-0.9f, -2f, -2f, -2f)
+                close()
+                moveTo(18f, 10f)
+                curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+                reflectiveCurveToRelative(0.9f, 2f, 2f, 2f)
+                reflectiveCurveToRelative(2f, -0.9f, 2f, -2f)
+                reflectiveCurveToRelative(-0.9f, -2f, -2f, -2f)
+                close()
+                moveTo(12f, 10f)
+                curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+                reflectiveCurveToRelative(0.9f, 2f, 2f, 2f)
+                reflectiveCurveToRelative(2f, -0.9f, 2f, -2f)
+                reflectiveCurveToRelative(-0.9f, -2f, -2f, -2f)
+                close()
+            }
+        }
+    }
 }
 

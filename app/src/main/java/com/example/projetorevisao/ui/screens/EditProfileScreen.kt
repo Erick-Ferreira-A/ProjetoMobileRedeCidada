@@ -3,7 +3,6 @@ package com.example.projetorevisao.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,8 +42,6 @@ import com.example.projetorevisao.data.session.LocalProfile
 import com.example.projetorevisao.data.session.LocalProfileStore
 import com.example.projetorevisao.data.session.ageFromBirthDate
 import com.example.projetorevisao.ui.designsystem.RcPrimaryButton
-import com.example.projetorevisao.ui.designsystem.RcSource
-import com.example.projetorevisao.ui.designsystem.RcSourceBadge
 import com.example.projetorevisao.ui.designsystem.RcTextButton
 import com.example.projetorevisao.ui.theme.RcSpacing
 import com.example.projetorevisao.ui.theme.RcTheme
@@ -106,6 +104,13 @@ fun EditProfileScreen(
     var city by rememberSaveable { mutableStateOf(stored.city) }
     var avatarPath by rememberSaveable { mutableStateOf(stored.avatarPath) }
     var avatarVersion by remember { mutableStateOf(0) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
+
+    val initialName = stored.displayName.ifBlank { accountName.orEmpty() }
+    val hasChanges = name != initialName || birth != stored.birthDate || phone != stored.phone ||
+        cep != stored.cep || street != stored.street || number != stored.number ||
+        complement != stored.complement || district != stored.district ||
+        city != stored.city || avatarPath != stored.avatarPath
 
     val birthError = birth.isNotEmpty() && (birth.length < 10 || ageFromBirthDate(birth) == null)
     val underAge = ageFromBirthDate(birth)?.let { it < 18 } == true
@@ -174,28 +179,8 @@ fun EditProfileScreen(
         Field("Bairro", district, { district = it }, capitalize = true)
         Field("Cidade", city, { city = it }, capitalize = true, placeholder = "São Paulo")
 
-        SectionTitle("Documentos")
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(RcSpacing.md), verticalArrangement = Arrangement.spacedBy(RcSpacing.xs)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("CPF/CNPJ e RG", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                    RcSourceBadge(RcSource.ComingSoon)
-                }
-                Text(
-                    "A verificação de identidade vai usar documentos para dar mais peso aos relatos de quem se identificou. " +
-                        "Ela depende de atualizar a política de privacidade, que hoje diz que o app não coleta documentos.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(value = "", onValueChange = {}, enabled = false, label = { Text("CPF ou CNPJ") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = "", onValueChange = {}, enabled = false, label = { Text("RG") }, modifier = Modifier.fillMaxWidth())
-            }
-        }
+        // Documentos (CPF/CNPJ e RG) removidos da tela: decisão de 24/11/2026 e alinhamento com a
+        // política de privacidade (o app não coleta documentos).
 
         Text(
             "Salvo neste aparelho. Sincronizar com a sua conta: em breve.",
@@ -203,7 +188,9 @@ fun EditProfileScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RcTextButton("Cancelar", onClick = onCancel)
+            RcTextButton("Cancelar", onClick = {
+                if (hasChanges) showDiscardDialog = true else onCancel()
+            })
             Spacer(Modifier.width(RcSpacing.xs))
             RcPrimaryButton(
                 text = "Salvar",
@@ -222,6 +209,20 @@ fun EditProfileScreen(
             )
         }
         Spacer(Modifier.padding(bottom = RcSpacing.xl))
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Descartar alterações?") },
+            text = { Text("Você editou seu perfil. Se sair agora, as mudanças não serão salvas.") },
+            confirmButton = {
+                TextButton(onClick = { showDiscardDialog = false; onCancel() }) { Text("Descartar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) { Text("Continuar editando") }
+            }
+        )
     }
 }
 

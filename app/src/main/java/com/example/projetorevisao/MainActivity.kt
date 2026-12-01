@@ -215,6 +215,10 @@ fun CitizenSPApp(
                             viewModel,
                             onOpenReportSheet = { showReportSheet = true },
                             onOpenIncident = { incident ->
+                                // Abre o detalhe sobre a aba Vídeos sem trocar de aba (TELAS §1).
+                                viewModel.openIncidentDetail(incident)
+                            },
+                            onOpenOnMap = { incident ->
                                 viewModel.openIncidentDetail(incident)
                                 navigateTo("home")
                             },
