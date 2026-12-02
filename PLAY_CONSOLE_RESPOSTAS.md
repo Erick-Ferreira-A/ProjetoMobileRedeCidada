@@ -134,6 +134,8 @@ Alertas de segurança do bairro, SOS para seus contatos e status dos trens em SP
 
 ### Descrição completa (até 4000 caracteres)
 ```
+Aplicativo independente: o Rede Cidadã NÃO representa nenhum órgão de governo. As fontes oficiais dos dados públicos estão listadas no fim desta descrição.
+
 O Rede Cidadã é uma rede de moradores de São Paulo que avisam uns aos outros sobre o que está acontecendo na rua, perto de você.
 
 O QUE VOCÊ PODE FAZER
@@ -157,6 +159,14 @@ PRIVACIDADE
 
 IMPORTANTE
 O Rede Cidadã é um aplicativo independente e não tem vínculo com governo, polícia, Metrô, CPTM, SPTrans ou ARTESP. Os relatos NÃO são enviados à polícia. Em emergência, ligue 190 (Polícia Militar), 193 (Bombeiros) ou 192 (SAMU).
+
+FONTES DAS INFORMAÇÕES PÚBLICAS
+O app só reproduz dados públicos. Confira sempre nas fontes oficiais:
+• Status das linhas de metrô e trem: ARTESP – Agência de Transporte do Estado de São Paulo: https://www.artesp.sp.gov.br
+• Metrô de São Paulo (Direto do Metrô): https://www.metro.sp.gov.br/direto-do-metro
+• CPTM – Companhia Paulista de Trens Metropolitanos: https://www.cptm.sp.gov.br
+• Clima: Open-Meteo (serviço aberto, não governamental): https://open-meteo.com
+• Relatos do mapa: enviados por moradores; não são informação oficial.
 
 Disponível para a cidade de São Paulo.
 
