@@ -8,13 +8,6 @@ import org.junit.Test
 
 class ExampleUnitTest {
     @Test
-    fun sspDistrictTelemetry_returnsCorrectDpForCapaoRedondo() {
-        val telemetry = SpPublicSafetyApiService.getDistrictTelemetry("Capão Redondo, São Paulo - Zona Sul")
-        assertEquals("47º DP", telemetry.dpCode)
-        assertTrue(telemetry.smartSampaCamerasActive > 100)
-    }
-
-    @Test
     fun integratedApisCatalog_containsAllRequiredPublicAndCloudApis() {
         val apis = SpPublicSafetyApiService.getIntegratedApisCatalog()
         assertEquals(5, apis.size)

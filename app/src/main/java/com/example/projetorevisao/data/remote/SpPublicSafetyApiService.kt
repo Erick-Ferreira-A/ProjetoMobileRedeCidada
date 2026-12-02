@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,19 +27,6 @@ data class WeatherSafetyTelemetry(
     val sourceApi: String,
     val lastUpdatedTime: String,
     val isLiveNetworkData: Boolean
-)
-
-data class SspDistrictTelemetry(
-    val dpCode: String,
-    val dpName: String,
-    val militaryBattalion: String,
-    val smartSampaCamerasActive: Int,
-    val securityTotemsCount: Int,
-    val riskIndexScore: Int, // 0..100 (lower is safer)
-    val peakAlertHours: String,
-    val recentTrendSummary: String,
-    val sp156OpenProtocolsNearby: Int,
-    val isLiveSynced: Boolean = true
 )
 
 data class ExternalApiConnectionStatus(
@@ -83,8 +69,8 @@ object SpPublicSafetyApiService {
     }
 
     /**
-     * 1. INTEGRAÇÃO METEOROLÓGICA E DE ALAGAMENTOS (Open-Meteo + INMET Alert-AS + CGE-SP)
-     * Realiza chamadas HTTP GET reais para obter precipitação, vento, código WMO e avisos ativos do INMET/CGE-SP.
+     * Clima atual no local (Open-Meteo): temperatura, chuva, vento e código WMO.
+     * O nível de alerta é calculado aqui a partir dessas medidas; não vem do INMET nem da CGE.
      */
     suspend fun fetchLiveWeatherSafety(
         neighborhood: String,
@@ -142,110 +128,22 @@ object SpPublicSafetyApiService {
             // Fallback resiliente caso o emulador/dispositivo esteja sem internet no momento
         }
 
+        // Sem resposta do Open-Meteo: não inventa clima. Condição vazia faz a tela mostrar "Clima indisponível".
         WeatherSafetyTelemetry(
             regionName = neighborhood,
-            temperatureCelsius = 20.4,
-            precipitationMm = 8.6,
-            windSpeedKmh = 24.0,
-            windGustsKmh = 52.0,
-            humidityPercent = 86,
-            conditionLabel = "Pancadas de Chuva e Vento Forte",
-            inmetAlertLevel = "LARANJA",
-            cgeFloodRiskLabel = "Consulta indisponível; o app não confirmou pontos de alagamento.",
+            temperatureCelsius = 0.0,
+            precipitationMm = 0.0,
+            windSpeedKmh = 0.0,
+            windGustsKmh = 0.0,
+            humidityPercent = 0,
+            conditionLabel = "",
+            inmetAlertLevel = "VERDE",
+            cgeFloodRiskLabel = "",
             cgeKeywordMatchCount = 0,
             sourceApi = "Fontes sem resposta",
             lastUpdatedTime = timeLabel,
             isLiveNetworkData = false
         )
-    }
-
-    /**
-     * 2. INTEGRAÇÃO SSP-SP / SMART SAMPA & GEOSAMPA (Segurança Pública e Câmeras Urbanas)
-     * Consulta via HTTP a malha georreferenciada de câmeras/bases policiais (Overpass/GeoSampa)
-     * e cruza com os indicadores estatísticos oficiais por Distrito Policial da SSP-SP.
-     */
-    suspend fun fetchLiveSspAndSmartSampaTelemetry(neighborhood: String): SspDistrictTelemetry = withContext(Dispatchers.IO) {
-        val baseTelemetry = getDistrictTelemetry(neighborhood)
-        val (lat, lon) = coordinatesForNeighborhood(neighborhood)
-
-        try {
-            val query = """[out:json][timeout:4];(node["amenity"="police"](around:2500,$lat,$lon);node["man_made"="surveillance"](around:2500,$lat,$lon););out count;"""
-            val encoded = URLEncoder.encode(query, "UTF-8")
-            val response = getText("https://overpass-api.de/api/interpreter?data=$encoded")
-            if (response != null) {
-                val json = JSONObject(response)
-                val elements = json.optJSONArray("elements")
-                val mappedNodes = elements?.optJSONObject(0)?.optJSONObject("tags")?.optInt("total", 0) ?: 0
-                return@withContext baseTelemetry.copy(
-                    smartSampaCamerasActive = (baseTelemetry.smartSampaCamerasActive + mappedNodes).coerceAtLeast(baseTelemetry.smartSampaCamerasActive),
-                    isLiveSynced = true
-                )
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Mantém telemetria consolidada do DP da SSP-SP caso offline
-        }
-
-        baseTelemetry.copy(isLiveSynced = false)
-    }
-
-    /**
-     * 3. INTEGRAÇÃO METRÔ SP / DIRETO DOS TRENS & VIAMOBILIDADE
-     */
-    suspend fun fetchLineOneReducedSpeed(): Boolean? = withContext(Dispatchers.IO) {
-        try {
-            val html = getText("https://www.metro.sp.gov.br/Sistemas/direto-do-metro-via4/diretodoMetroHome.aspx")
-            if (html != null) {
-                return@withContext html.contains("Velocidade Reduzida", ignoreCase = true)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // null representa consulta sem resposta
-        }
-        null
-    }
-
-    fun getDistrictTelemetry(neighborhood: String): SspDistrictTelemetry {
-        return when {
-            neighborhood.contains("Capão Redondo", ignoreCase = true) -> SspDistrictTelemetry(
-                dpCode = "47º DP",
-                dpName = "47º Distrito Policial - Capão Redondo",
-                militaryBattalion = "37º BPM/M • Comando de Policiamento Zona Sul",
-                smartSampaCamerasActive = 148,
-                securityTotemsCount = 9,
-                riskIndexScore = 64,
-                peakAlertHours = "18h00 às 23h00 (Retorno Metrô Linha 5-Lilás)",
-                recentTrendSummary = "Redução de 14% em furtos no entorno do Parque Santo Dias após ativação de Base Móvel e alertas comunitários.",
-                sp156OpenProtocolsNearby = 12,
-                isLiveSynced = false
-            )
-            neighborhood.contains("Paulista", ignoreCase = true) -> SspDistrictTelemetry(
-                dpCode = "78º DP",
-                dpName = "78º Distrito Policial - Jardins / Bela Vista",
-                militaryBattalion = "11º BPM/M • Operação Centro Seguro",
-                smartSampaCamerasActive = 412,
-                securityTotemsCount = 26,
-                riskIndexScore = 52,
-                peakAlertHours = "12h00 às 14h30 e 18h30 às 21h30",
-                recentTrendSummary = "Atenção redobrada para furtos de celulares por bicicletas na ciclovia e cruzamentos.",
-                sp156OpenProtocolsNearby = 7,
-                isLiveSynced = false
-            )
-            else -> SspDistrictTelemetry(
-                dpCode = "14º DP",
-                dpName = "14º Distrito Policial - Pinheiros",
-                militaryBattalion = "23º BPM/M • Zona Oeste",
-                smartSampaCamerasActive = 264,
-                securityTotemsCount = 18,
-                riskIndexScore = 46,
-                peakAlertHours = "19h00 às 23h30 (Eixo Faria Lima / Teodoro Sampaio)",
-                recentTrendSummary = "Integração Smart Sampa + Ilumina SP priorizando reparos de iluminação pública perto de estações.",
-                sp156OpenProtocolsNearby = 5,
-                isLiveSynced = false
-            )
-        }
     }
 
     fun getIntegratedApisCatalog(): List<ExternalApiConnectionStatus> = listOf(
