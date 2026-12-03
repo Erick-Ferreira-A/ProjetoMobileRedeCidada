@@ -28,3 +28,8 @@ server/secrets.properties
 server/build/
 server/data/
 entregas/
+
+# Contexto dos agentes de IA: fica só no computador local
+AGENTS.md
+CLAUDE.md
+.claude/

@@ -1,7 +1,7 @@
 # Diário de uso de IA — Rede Cidadã SP
 
 **Período:** semestre 2026/2, de 19/08 (escolha do app) a 03/12/2026.
-**Ferramentas:** os agentes previstos em `AGENTS.md` (Codex, Claude Code, Antigravity e Gemini no Android Studio). O Claude Code aparece como coautor em 27 commits, a partir de 18/11. Para as conversas de outubro, a ferramenta usada em cada uma não ficou registrada.
+**Ferramentas:** os agentes de IA usados no projeto (Codex, Claude Code, Antigravity e Gemini no Android Studio). O Claude Code aparece como coautor em 27 commits, a partir de 18/11. Para as conversas de outubro, a ferramenta usada em cada uma não ficou registrada.
 **Como ler:** as datas de outubro em diante vêm do histórico de commits do GitHub (`git log`), que é a prova de quando cada mudança entrou. Os resumos não são transcrições literais. Onde a data original da conversa se perdeu, está escrito "data não registrada", sem estimativa.
 
 ## 1. Agosto a outubro — protótipo
