@@ -1,5 +1,6 @@
 package com.example.projetorevisao.ui.screens
 
+import com.example.projetorevisao.ui.home.reelsRank
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
@@ -97,7 +98,7 @@ fun CitizenReelsScreen(
     val radiusKm = viewModel.alertRadiusKm
     val items = viewModel.incidents
         .filter { it.media.isNotEmpty() && viewModel.isWithinRadius(it, radiusKm) }
-        .sortedByDescending { it.createdAtEpochMs }
+        .let { list -> val now = System.currentTimeMillis(); list.sortedBy { reelsRank(it, now) } }
         .flatMap { incident -> incident.media.mapIndexed { i, m -> ReelItem(incident, m, i, incident.media.size) } }
     var muted by rememberSaveable { mutableStateOf(true) }
     val selectedIncident = viewModel.selectedIncidentForDetail

@@ -31,10 +31,15 @@ class ProfileRulesTest {
 
     @Test
     fun trustLevels_followScoreBands() {
-        assertEquals("Muito confiável", trustLevelOf(940).label)
-        assertEquals("Confiável", trustLevelOf(800).label)
-        assertEquals(RcTone.WARNING, trustLevelOf(600).tone)
-        assertEquals(RcTone.CRITICAL, trustLevelOf(200).tone)
+        // Mesmas faixas do servidor (LEVANTAMENTO_V2 §A5).
+        assertEquals("Referência", trustLevelOf(850).label)
+        assertEquals("Confiável", trustLevelOf(849).label)
+        assertEquals("Confiável", trustLevelOf(600).label)
+        assertEquals("Novo", trustLevelOf(500).label)
+        assertEquals("Novo", trustLevelOf(300).label)
+        assertEquals("Em revisão", trustLevelOf(299).label)
+        // Vermelho só para o que pede ação agora (Guia §2.1): score baixo é atenção, não crítico.
+        assertEquals(RcTone.WARNING, trustLevelOf(0).tone)
     }
 
     /** Simula a digitação dígito a dígito com o cursor no fim, como no celular. */

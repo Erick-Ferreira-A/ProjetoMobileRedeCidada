@@ -18,13 +18,15 @@ class HomeSummaryTest {
         address: String = "Rua Teodoro Sampaio, 2100 - Pinheiros",
         confirmations: Int = 1,
         createdAt: Long = 0,
-        status: IncidentStatus = IncidentStatus.REPORTADO
+        status: IncidentStatus = IncidentStatus.REPORTADO,
+        trust: String? = null
     ) = IncidentAlert(
         id = id, category = category, title = "t", description = "d", address = address,
         neighborhood = "Pinheiros", distanceMeters = distance, timeAgo = "agora", verified = false,
         confirmations = confirmations, commentsCount = 0, sharesCount = 0, status = status,
         authorityAssigned = "", isAnonymous = true, mapXFraction = 0f, mapYFraction = 0f,
-        aiSafetyRecommendation = "", createdAtEpochMs = createdAt
+        aiSafetyRecommendation = "", createdAtEpochMs = createdAt,
+        reporterTrustLevel = trust
     )
 
     private fun rail(line: String, normal: Boolean, situation: String = "Velocidade reduzida") =
@@ -146,5 +148,34 @@ class HomeSummaryTest {
             emptyList(), loading = false, nearLabel = "na região"
         )
         assertEquals("Atenção a 1 ponto na região.", s.text)
+    }
+
+    @Test
+    fun reporterInReview_doesNotTurnSummaryRed() {
+        val s = homeSummary(
+            listOf(alert("a", IncidentCategory.ROUBO_FURTO, 300, createdAt = tenMinutesAgo, trust = "EM_REVISAO")),
+            emptyList(), loading = false, nowEpochMs = now
+        )
+        assertEquals(RcTone.WARNING, s.tone)
+    }
+
+    @Test
+    fun trustedReporter_comesFirstWhenEverythingElseIsEqual() {
+        val novo = alert("n", IncidentCategory.TRANSITO, 400, createdAt = tenMinutesAgo)
+        val confiavel = novo.copy(id = "c", reporterTrustLevel = "CONFIAVEL")
+        val revisao = novo.copy(id = "r", reporterTrustLevel = "EM_REVISAO")
+        val feed = listOf(revisao, novo, confiavel).sortedBy { relevanceScore(it, now) }.map { it.id }
+        assertEquals(listOf("c", "n", "r"), feed)
+    }
+
+    @Test
+    fun reels_trustIsWorthAFewHoursOnly() {
+        val hour = 3_600_000L
+        val referenciaOld = alert("ref", IncidentCategory.TRANSITO, 400, createdAt = now - 3 * hour, trust = "REFERENCIA")
+        val novoFresh = alert("novo", IncidentCategory.TRANSITO, 400, createdAt = now - 2 * hour)
+        val referenciaVeryOld = alert("ref-old", IncidentCategory.TRANSITO, 400, createdAt = now - 6 * hour, trust = "REFERENCIA")
+        // 3 h de Referência (−2 h) fica antes de 2 h sem score; 6 h de Referência fica depois.
+        val order = listOf(referenciaVeryOld, novoFresh, referenciaOld).sortedBy { reelsRank(it, now) }.map { it.id }
+        assertEquals(listOf("ref", "novo", "ref-old"), order)
     }
 }

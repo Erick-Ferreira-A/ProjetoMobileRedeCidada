@@ -133,7 +133,8 @@ object SqliteImporter {
             setString(3, email)
             setString(4, r.str("password_hash"))
             setString(5, r.str("neighborhood") ?: "")
-            setInt(6, r.int("trust_score") ?: 0)
+            // 0 (padrão antigo) e 940 (nota fixa antiga) viram 500, como no V2.
+            setInt(6, r.int("trust_score")?.takeUnless { it == 0 || it == 940 } ?: 500)
             setBoolean(7, r.bool("anonymous_default", true))
             setFloat(8, r.double("geofence_radius")?.toFloat() ?: 2.0f)
             setTs(9, r.long("terms_accepted_at"))

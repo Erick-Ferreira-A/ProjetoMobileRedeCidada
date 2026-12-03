@@ -103,7 +103,8 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                 else "FALSE") + " AS viewer_confirmed, " +
                 (if (viewerId != null) "COALESCE(reporter_id = ?, FALSE)" else "FALSE") + " AS viewer_is_author, " +
                 "(SELECT MAX(c.created_at) FROM incident_confirmations c WHERE c.incident_id = incidents.id) AS last_confirmed_at, " +
-                "(SELECT COUNT(*) FROM incident_reports r WHERE r.incident_id = incidents.id) AS reports_received" +
+                "(SELECT COUNT(*) FROM incident_reports r WHERE r.incident_id = incidents.id) AS reports_received, " +
+                "(SELECT u.trust_score FROM users u WHERE u.id = incidents.reporter_id) AS reporter_trust" +
                 " FROM incidents WHERE " + (if (authorId != null) "reporter_id = ?" else "NOT hidden") +
                 // windowHours é um Int da configuração (não vem do usuário).
                 " AND created_at > now() - interval '$windowHours hours'"
@@ -171,7 +172,8 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                             createdAtEpochMs = createdAt,
                             lastConfirmedAtEpochMs = rs.getTimestamp("last_confirmed_at")?.time,
                             reportsReceived = if (authorId != null) rs.getInt("reports_received") else null,
-                            hiddenByReports = authorId != null && rs.getBoolean("hidden")
+                            hiddenByReports = authorId != null && rs.getBoolean("hidden"),
+                            reporterTrustLevel = rs.getInt("reporter_trust").takeUnless { rs.wasNull() }?.let(TrustScoreService::levelOf)
                         )
                     )
                 }
@@ -308,6 +310,8 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                     st.setTimestamp(3, Timestamp(System.currentTimeMillis()))
                     st.executeUpdate()
                 }
+                // Score de quem relatou: +5 por confirmação (uma vez por pessoa) e +15 ao chegar a 3.
+                TrustScoreService.onConfirmationAdded(conn, incidentId, userId)
             }
             val total = conn.prepareStatement("SELECT COUNT(*) FROM incident_confirmations WHERE incident_id = ?").use { st ->
                 st.setString(1, incidentId)

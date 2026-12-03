@@ -42,7 +42,7 @@ class AuthRepository {
                 conn.prepareStatement(
                     """
                     INSERT INTO users (id, name, email, password_hash, neighborhood, trust_score, anonymous_default, geofence_radius, created_at, terms_accepted_at)
-                    VALUES (?, ?, ?, ?, ?, 0, TRUE, 2.0, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, 500, TRUE, 2.0, ?, ?)
                     """.trimIndent()
                 ).use { stmt ->
                     stmt.setString(1, userId)

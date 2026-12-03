@@ -19,6 +19,7 @@
 <tr><td>Guardiões (nome, relação e telefone)</td><td>Quando você cadastra contatos de confiança</td><td>Avisar essas pessoas por WhatsApp quando você aciona o SOS</td></tr>
 <tr><td>Alertas SOS (tipo, data e localização)</td><td>Quando você aciona o SOS</td><td>Registrar o alerta e montar a mensagem aos guardiões</td></tr>
 <tr><td>Confirmações, denúncias e bloqueios</td><td>Quando você usa esses botões</td><td>Mostrar quantas pessoas confirmaram um relato e moderar o conteúdo</td></tr>
+<tr><td>Score de confiabilidade (número de 0 a 1000 e o histórico do que o mudou)</td><td>Calculado pelo servidor quando outras pessoas confirmam seus relatos ou quando a moderação decide uma denúncia sua ou contra um relato seu</td><td>Dar um pouco mais de peso, na ordem do Início e dos Vídeos, a relatos de quem a comunidade costuma confirmar. Veja a seção 3A</td></tr>
 </table>
 </div>
 <p>Não coletamos CPF, documentos, contatos da agenda, dados de pagamento nem identificadores de publicidade. O app não tem anúncios e não vende dados.</p>
@@ -28,6 +29,10 @@
 
 <h2>3. O que é público</h2>
 <p>Relatos, fotos e vídeos publicados aparecem para todos os usuários <strong>por 24 horas</strong>; depois disso deixam de aparecer no mapa, na lista e nos vídeos. Por padrão, o relato é publicado <strong>sem o seu nome</strong>. Mesmo assim, evite colocar no texto ou nas imagens informações que identifiquem você ou outras pessoas (rostos, placas, endereços residenciais). Seu e-mail, sua senha, seus guardiões e seus alertas SOS nunca são públicos.</p>
+
+<h2>3A. Score de confiabilidade</h2>
+<p>Toda conta começa em 500. O servidor soma ou tira pontos com regras fixas, sem inteligência artificial: +5 quando outra pessoa confirma um relato seu (até 10 pessoas por relato), +15 quando um relato chega a 3 confirmações, −60 quando a moderação remove um relato seu que foi denunciado, +10 ou −10 quando a moderação dá ou não razão a uma denúncia sua. O histórico guarda o tipo do acontecimento, os pontos e a data; <strong>não guarda quem confirmou</strong> (só um código embaralhado, que serve para a mesma pessoa não contar duas vezes).</p>
+<p>O score só muda a ordem em que os relatos aparecem e se um relato pode deixar o resumo do Início em vermelho. Ele <strong>não bloqueia sua conta, não esconde seus relatos e não aparece para outras pessoas</strong>: elas veem só a ordem. Você vê seu número e o histórico em <em>Perfil</em>. Se achar que o score está errado, escreva para o e-mail de suporte e uma pessoa revisa (art. 20 da LGPD). O histórico é apagado junto com a conta.</p>
 
 <h2>4. Com quem compartilhamos</h2>
 <ul>
@@ -50,7 +55,7 @@
 </ul>
 
 <h2>7. Exclusão da conta</h2>
-<p>Você pode excluir a conta a qualquer momento no app (<em>Perfil → Excluir minha conta</em>) ou pela página <a href="/excluir-conta">Excluir conta</a>. Na hora, apagamos: nome, e-mail, senha, bairro, guardiões, alertas SOS, confirmações, denúncias e bloqueios. Os relatos que você publicou continuam visíveis, mas <strong>sem ligação com você</strong>. Antes de excluir a conta, você pode apagar cada relato seu no próprio app (abra o relato e toque em <em>Excluir meu relato</em>); fotos, vídeos e comentários do relato são apagados junto. Para relatos que já não aparecem no app, escreva para o e-mail de suporte dizendo qual.</p>
+<p>Você pode excluir a conta a qualquer momento no app (<em>Perfil → Excluir minha conta</em>) ou pela página <a href="/excluir-conta">Excluir conta</a>. Na hora, apagamos: nome, e-mail, senha, bairro, guardiões, alertas SOS, confirmações, denúncias, bloqueios e o score de confiabilidade com seu histórico. Os relatos que você publicou continuam visíveis, mas <strong>sem ligação com você</strong>. Antes de excluir a conta, você pode apagar cada relato seu no próprio app (abra o relato e toque em <em>Excluir meu relato</em>); fotos, vídeos e comentários do relato são apagados junto. Para relatos que já não aparecem no app, escreva para o e-mail de suporte dizendo qual.</p>
 
 <h2>8. Seus direitos (LGPD)</h2>
 <p>Você pode pedir: confirmação de que tratamos seus dados, acesso a eles, correção, exclusão, portabilidade, informação sobre compartilhamento e revogação do consentimento. Basta escrever para <a href="mailto:suporte.redecidada@gmail.com">suporte.redecidada@gmail.com</a>. Respondemos em até 15 dias. Você também pode fazer uma reclamação à Autoridade Nacional de Proteção de Dados (ANPD).</p>

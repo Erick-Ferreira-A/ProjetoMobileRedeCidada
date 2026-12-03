@@ -53,7 +53,9 @@ fun homeSummary(
     val critical = active
         .filter {
             it.category.tone == RcTone.CRITICAL && it.hasKnownDistance && it.distanceMeters <= CRITICAL_METERS &&
-                it.createdAtEpochMs > 0 && nowEpochMs - it.createdAtEpochMs <= CRITICAL_RECENT_MS
+                it.createdAtEpochMs > 0 && nowEpochMs - it.createdAtEpochMs <= CRITICAL_RECENT_MS &&
+                // Quem está "Em revisão" (score baixo) não pinta o resumo de vermelho.
+                it.reporterTrustLevel != "EM_REVISAO"
         }
         .minByOrNull { it.distanceMeters }
     if (critical != null) {
@@ -80,5 +82,28 @@ fun relevanceScore(alert: IncidentAlert, nowEpochMs: Long): Double {
     val ageHours = if (alert.createdAtEpochMs > 0) ((nowEpochMs - alert.createdAtEpochMs).coerceAtLeast(0) / 3_600_000.0) else 1.0
     val confirmationBoost = kotlin.math.ln(1.0 + alert.confirmations.coerceAtLeast(0))
     val criticalBoost = if (alert.category.tone == RcTone.CRITICAL) 0.5 else 0.0
-    return distanceKm + ageHours * 0.5 - confirmationBoost * 0.3 - criticalBoost
+    return distanceKm + ageHours * 0.5 - confirmationBoost * 0.3 - criticalBoost + trustAdjustment(alert)
+}
+
+/** Peso do score de quem relatou (Etapa 4): confiável sobe um pouco, "Em revisão" desce. Menor = antes. */
+internal fun trustAdjustment(alert: IncidentAlert): Double = when (alert.reporterTrustLevel) {
+    "REFERENCIA" -> -0.5
+    "CONFIAVEL" -> -0.3
+    "EM_REVISAO" -> 1.0
+    else -> 0.0
+}
+
+/**
+ * Ordem dos Vídeos: o mais novo primeiro, com o score de quem relatou valendo algumas horas
+ * (Referência +2 h, Confiável +1 h, Em revisão −3 h). Menor = antes.
+ */
+fun reelsRank(alert: IncidentAlert, nowEpochMs: Long): Double {
+    val ageHours = (nowEpochMs - alert.createdAtEpochMs).coerceAtLeast(0) / 3_600_000.0
+    val bonusHours = when (alert.reporterTrustLevel) {
+        "REFERENCIA" -> 2.0
+        "CONFIAVEL" -> 1.0
+        "EM_REVISAO" -> -3.0
+        else -> 0.0
+    }
+    return ageHours - bonusHours
 }

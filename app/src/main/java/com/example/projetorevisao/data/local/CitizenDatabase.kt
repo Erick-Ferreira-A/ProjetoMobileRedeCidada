@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [IncidentEntity::class], version = 4, exportSchema = false)
+@Database(entities = [IncidentEntity::class], version = 5, exportSchema = false)
 abstract class CitizenDatabase : RoomDatabase() {
     abstract fun incidentDao(): IncidentDao
 
@@ -30,6 +30,13 @@ abstract class CitizenDatabase : RoomDatabase() {
             }
         }
 
+        /** v5: faixa do score de quem relatou (peso na ordem do Início e dos Vídeos). */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE incidents ADD COLUMN reporterTrustLevel TEXT")
+            }
+        }
+
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE incidents ADD COLUMN media TEXT NOT NULL DEFAULT ''")
@@ -43,7 +50,7 @@ abstract class CitizenDatabase : RoomDatabase() {
                 context.applicationContext,
                 CitizenDatabase::class.java,
                 "rede_cidada.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
     }
 }

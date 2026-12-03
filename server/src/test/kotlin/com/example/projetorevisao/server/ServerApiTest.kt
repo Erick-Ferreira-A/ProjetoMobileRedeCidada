@@ -539,6 +539,127 @@ class ServerApiTest {
         assertEquals(5.0, field(me, "geofenceRadiusKm").toDouble(), 0.001)
     }
 
+    // --- Score de confiabilidade (Etapa 4) ---
+
+    /** Cadastro vindo de outro IP (o limite de cadastros é por IP): para testes com muitas contas. */
+    private suspend fun HttpClient.registerFrom(ip: String): Pair<String, String> {
+        val response = post("/api/v1/auth/register") {
+            contentType(ContentType.Application.Json)
+            header("X-Forwarded-For", ip)
+            setBody("""{"name":"Teste Score","email":"${uniqueEmail()}","password":"senhaForte1","neighborhood":"Centro","acceptedTerms":true}""")
+        }
+        assertEquals(HttpStatusCode.Created, response.status)
+        val body = response.bodyAsText()
+        return field(body, "accessToken") to field(body, "userId")
+    }
+
+    private suspend fun HttpClient.trust(token: String): String = get("/api/v1/me/trust") { bearerAuth(token) }.bodyAsText()
+    private suspend fun HttpClient.score(token: String): Int = field(trust(token), "score").toInt()
+
+    @Test
+    fun newAccountStartsAt500AsNovo() = testApplication {
+        application { module() }
+        val token = client.registerNewUser()
+        val summary = client.trust(token)
+        assertEquals("500", field(summary, "score"))
+        assertEquals("NOVO", field(summary, "level"))
+        assertEquals("500", field(client.get("/api/v1/auth/me") { bearerAuth(token) }.bodyAsText(), "userTrustScore"))
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/trust").status)
+    }
+
+    @Test
+    fun confirmingSomeoneElsesReportRaisesTheirScoreOncePerPerson() = testApplication {
+        application { module() }
+        val (author, _) = client.registerFrom("198.51.100.10")
+        val (a, _) = client.registerFrom("198.51.100.11")
+        val (b, _) = client.registerFrom("198.51.100.12")
+        val (c, _) = client.registerFrom("198.51.100.13")
+        val id = client.createIncident(author)
+
+        client.postJson("/api/v1/incidents/$id/confirm", "", author) // o próprio autor não ganha nada
+        assertEquals(500, client.score(author))
+        client.postJson("/api/v1/incidents/$id/confirm", "", a)
+        assertEquals(505, client.score(author))
+        // Retirar e confirmar de novo não soma outra vez.
+        client.postJson("/api/v1/incidents/$id/confirm", "", a)
+        client.postJson("/api/v1/incidents/$id/confirm", "", a)
+        assertEquals(505, client.score(author))
+        client.postJson("/api/v1/incidents/$id/confirm", "", b)
+        assertEquals(510, client.score(author))
+        // Terceira pessoa: +5 e +15 do "3 confirmações".
+        client.postJson("/api/v1/incidents/$id/confirm", "", c)
+        assertEquals(530, client.score(author))
+        val history = client.trust(author)
+        assertTrue(history.contains("RELATO_CONFIRMADO_3"))
+        assertTrue(history.contains("CONFIRMACAO_RECEBIDA"))
+        assertEquals(500, client.score(a)) // quem confirma não muda
+    }
+
+    @Test
+    fun confirmationPointsStopAtTenPerReport() = testApplication {
+        application { module() }
+        val (author, _) = client.registerFrom("198.51.100.20")
+        val id = client.createIncident(author)
+        repeat(11) { i ->
+            val (confirmer, _) = client.registerFrom("198.51.100.${30 + i}")
+            client.postJson("/api/v1/incidents/$id/confirm", "", confirmer)
+        }
+        assertEquals(500 + 10 * 5 + 15, client.score(author))
+    }
+
+    @Test
+    fun moderationDecisionMovesAuthorAndReporterScores() = testApplication {
+        application { module() }
+        val (author, _) = client.registerFrom("198.51.100.50")
+        val (r1, _) = client.registerFrom("198.51.100.51")
+        val (r2, _) = client.registerFrom("198.51.100.52")
+        fun report() = """{"reason":"FALSO","details":"não aconteceu"}"""
+
+        // Procedente: relato removido, autor -60, quem denunciou +10.
+        val removed = client.createIncident(author)
+        client.postJson("/api/v1/incidents/$removed/report", report(), r1)
+        assertEquals(HttpStatusCode.OK, client.post("/api/v1/admin/incidents/$removed/remove") { header("X-Admin-Token", ADMIN_TOKEN) }.status)
+        assertEquals(440, client.score(author))
+        assertEquals(510, client.score(r1))
+        assertTrue(client.trust(author).contains("RELATO_REMOVIDO"))
+
+        // Improcedente: relato mantido, quem denunciou -10, autor não muda. Manter de novo não pune duas vezes.
+        val kept = client.createIncident(author)
+        client.postJson("/api/v1/incidents/$kept/report", report(), r2)
+        client.post("/api/v1/admin/incidents/$kept/keep") { header("X-Admin-Token", ADMIN_TOKEN) }
+        client.post("/api/v1/admin/incidents/$kept/keep") { header("X-Admin-Token", ADMIN_TOKEN) }
+        assertEquals(490, client.score(r2))
+        assertEquals(440, client.score(author))
+
+        // O autor apagar o próprio relato não conta como decisão da moderação.
+        val own = client.createIncident(author)
+        client.postJson("/api/v1/incidents/$own/report", report(), r1)
+        client.delete("/api/v1/incidents/$own") { bearerAuth(author) }
+        assertEquals(440, client.score(author))
+        assertEquals(510, client.score(r1))
+    }
+
+    @Test
+    fun scoreStaysBetween0And1000() = testApplication {
+        application { module() }
+        val (token, userId) = client.registerFrom("198.51.100.60")
+        fun addPoints(points: Int) = DatabaseFactory.getConnection().use { conn ->
+            conn.prepareStatement(
+                "INSERT INTO trust_events (id, user_id, type, points, incident_id, event_key) VALUES (?, ?, 'CONFIRMACAO_RECEBIDA', ?, NULL, ?)"
+            ).use {
+                it.setString(1, "tev-${UUID.randomUUID()}"); it.setString(2, userId); it.setInt(3, points)
+                it.setString(4, UUID.randomUUID().toString()); it.executeUpdate()
+            }
+            com.example.projetorevisao.server.repository.TrustScoreService.recalculate(conn, userId)
+        }
+        addPoints(5_000)
+        assertEquals(1000, client.score(token))
+        assertEquals("REFERENCIA", field(client.trust(token), "level"))
+        addPoints(-20_000)
+        assertEquals(0, client.score(token))
+        assertEquals("EM_REVISAO", field(client.trust(token), "level"))
+    }
+
     @Test
     fun confirmationIsOnePerPersonAndToggles() = testApplication {
         application { module() }

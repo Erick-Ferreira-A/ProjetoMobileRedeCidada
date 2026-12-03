@@ -18,6 +18,7 @@ import com.example.projetorevisao.data.remote.CitizenBackendApiService
 import com.example.projetorevisao.data.remote.IncidentComment
 import com.example.projetorevisao.data.remote.IncidentTimeline
 import com.example.projetorevisao.data.remote.MyIncident
+import com.example.projetorevisao.data.remote.TrustSummary
 import com.example.projetorevisao.data.remote.Guardian
 import com.example.projetorevisao.data.remote.SosApi
 import com.example.projetorevisao.data.repository.IncidentRepository
@@ -167,7 +168,9 @@ data class IncidentAlert(
     /** false = criado neste aparelho e ainda não enviado ao servidor. */
     val fromServer: Boolean = false,
     /** true = relato desta pessoa: mostra "Excluir meu relato". */
-    val isOwn: Boolean = false
+    val isOwn: Boolean = false,
+    /** Faixa do score de quem relatou (EM_REVISAO, NOVO, CONFIAVEL, REFERENCIA); null = desconhecida. */
+    val reporterTrustLevel: String? = null
 ) {
     val distanceLabel: String
         get() = when {
@@ -209,6 +212,12 @@ class CitizenViewModel(
 
     /** Declarado antes dos blocos init: o fluxo da sessão pode limpar esta lista logo na criação. */
     private val _myIncidents = mutableStateListOf<MyIncident>()
+
+    // Score de confiabilidade (Perfil). Declarado antes dos init: o coletor da sessão limpa ao sair.
+    var trustSummary by mutableStateOf<TrustSummary?>(null)
+        private set
+    var trustError by mutableStateOf<String?>(null)
+        private set
 
     var showHeatmapOverlay by mutableStateOf(true)
         private set
@@ -479,7 +488,7 @@ class CitizenViewModel(
                 if (session?.email != previousEmail) {
                     previousEmail = session?.email
                     incidentRepository?.let { repository -> launch { runCatching { repository.syncWithServer() } } }
-                    if (session == null) _myIncidents.clear()
+                    if (session == null) { _myIncidents.clear(); trustSummary = null }
                 }
                 if (session != null) {
                     loadGuardians()
@@ -612,6 +621,18 @@ class CitizenViewModel(
                 }
             } finally {
                 myIncidentsLoading = false
+            }
+        }
+    }
+
+    fun loadTrust() {
+        if (!isLoggedIn) { trustSummary = null; return }
+        viewModelScope.launch {
+            trustError = null
+            val (result, summary) = CitizenBackendApiService.fetchTrust()
+            when (result) {
+                is ApiResult.Success -> trustSummary = summary
+                is ApiResult.Failure -> trustError = result.message
             }
         }
     }
@@ -834,7 +855,7 @@ private fun IncidentAlert.toEntity() = IncidentEntity(
     status.name, authorityAssigned, isAnonymous, mapXFraction, mapYFraction,
     latitude, longitude, aiSafetyRecommendation, userConfirmed,
     media.joinToString("\n") { (if (it.isVideo) "video|" else "image|") + it.url },
-    createdAtEpochMs, fromServer, isOwn
+    createdAtEpochMs, fromServer, isOwn, reporterTrustLevel
 )
 
 private fun parseMedia(raw: String): List<IncidentMedia> = raw.lines().mapNotNull { line ->
@@ -852,7 +873,7 @@ internal fun IncidentEntity.toIncidentAlert(): IncidentAlert? {
         distanceMeters, timeAgo, verified, confirmations, commentsCount, sharesCount,
         parsedStatus, authorityAssigned, isAnonymous, mapXFraction, mapYFraction,
         latitude, longitude, aiSafetyRecommendation, userConfirmed, parseMedia(media),
-        createdAtEpochMs, fromServer, isOwn
+        createdAtEpochMs, fromServer, isOwn, reporterTrustLevel
     ).let { alert -> if (createdAtEpochMs > 0) alert.copy(timeAgo = timeAgoLabel(createdAtEpochMs)) else alert }
 }
 

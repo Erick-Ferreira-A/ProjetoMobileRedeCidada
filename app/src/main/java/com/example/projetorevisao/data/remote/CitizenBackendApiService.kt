@@ -93,7 +93,8 @@ object CitizenBackendApiService {
         }.orEmpty(),
         createdAtEpochMs = optLong("createdAtEpochMs", 0L),
         fromServer = true,
-        isOwn = optBoolean("viewerIsAuthor", false)
+        isOwn = optBoolean("viewerIsAuthor", false),
+        reporterTrustLevel = optString("reporterTrustLevel").takeIf { it.isNotBlank() && it != "null" }
     )
 
     /** Apaga o próprio relato no servidor (403 se não for o autor; 404 se já não existe). */
@@ -164,6 +165,18 @@ object CitizenBackendApiService {
         }
     }
 
+    /** Score de confiabilidade da pessoa logada: número, faixa e os últimos eventos. */
+    suspend fun fetchTrust(): Pair<ApiResult, TrustSummary?> {
+        val result = BackendHttp.get("/me/trust", authenticated = true)
+        val data = (result as? ApiResult.Success)?.data ?: return result to null
+        val events = data.optJSONArray("events")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { TrustEvent(it.optString("type"), it.optInt("points"), it.optLong("createdAtEpochMs")) }
+            }
+        }.orEmpty()
+        return result to TrustSummary(score = data.optInt("score", 500), events = events)
+    }
+
     private fun JSONObject.toComment() = IncidentComment(
         id = optString("id"),
         authorName = optString("authorName", "Cidadão Anônimo"),
@@ -192,3 +205,19 @@ data class MyIncident(
     val reportsReceived: Int,
     val hiddenByReports: Boolean
 )
+
+/** Um acontecimento que mudou o score ("por que mudou"). */
+data class TrustEvent(val type: String, val points: Int, val createdAtEpochMs: Long) {
+    /** Texto para a pessoa. Tipos novos do servidor aparecem como "Ajuste no score". */
+    val label: String
+        get() = when (type) {
+            "CONFIRMACAO_RECEBIDA" -> "Alguém confirmou um relato seu"
+            "RELATO_CONFIRMADO_3" -> "Um relato seu chegou a 3 confirmações"
+            "RELATO_REMOVIDO" -> "A moderação removeu um relato seu denunciado"
+            "DENUNCIA_PROCEDENTE" -> "A moderação deu razão à sua denúncia"
+            "DENUNCIA_IMPROCEDENTE" -> "A moderação manteve um relato que você denunciou"
+            else -> "Ajuste no score"
+        }
+}
+
+data class TrustSummary(val score: Int, val events: List<TrustEvent>)
