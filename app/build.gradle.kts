@@ -97,6 +97,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.google.maps.compose)
+    implementation(libs.google.maps.compose.utils)
     implementation(libs.google.play.services.maps)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.room.runtime)

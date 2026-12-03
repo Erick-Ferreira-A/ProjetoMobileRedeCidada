@@ -12,6 +12,7 @@ import io.ktor.client.statement.readRawBytes
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -518,6 +519,24 @@ class ServerApiTest {
         // A confirmação mais recente vai para a linha do tempo.
         client.postJson("/api/v1/incidents/$id/confirm", "", other)
         assertTrue(client.get("/api/v1/incidents/$id").bodyAsText().contains("lastConfirmedAtEpochMs"))
+    }
+
+    @Test
+    fun alertRadiusIsSavedInTheProfileAndValidated() = testApplication {
+        application { module() }
+        val token = client.registerNewUser()
+        suspend fun putRadius(body: String, auth: String? = token) = client.put("/api/v1/auth/profile") {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+            auth?.let { bearerAuth(it) }
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, putRadius("""{"geofenceRadiusKm":5}""", auth = null).status)
+        assertEquals(HttpStatusCode.BadRequest, putRadius("""{"geofenceRadiusKm":100}""").status)
+        assertEquals(HttpStatusCode.OK, putRadius("""{"geofenceRadiusKm":5}""").status)
+        // Outro aparelho com a mesma conta lê o mesmo raio.
+        val me = client.get("/api/v1/auth/me") { bearerAuth(token) }.bodyAsText()
+        assertEquals(5.0, field(me, "geofenceRadiusKm").toDouble(), 0.001)
     }
 
     @Test
