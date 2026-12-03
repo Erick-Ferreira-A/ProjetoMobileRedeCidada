@@ -1,71 +1,98 @@
 # Rede Cidadã SP
 
-Aplicativo Android acadêmico que demonstra uma interface de apoio à segurança comunitária e à mobilidade urbana em São Paulo. O projeto reúne telas de mapa e relatos, clima, mobilidade, perfil, feed demonstrativo e SOS visual. **É um protótipo**: relatos locais não são enviados às autoridades, não há autenticação real, notificações, chamada SOS, upload de mídia ou cálculo de rotas.
+Aplicativo Android em que moradores de São Paulo avisam uns aos outros sobre o que acontece na rua: relatos no mapa (com foto e vídeo), SOS para contatos de confiança, status de metrô/trem, previsão de ônibus e clima. O app conversa com um servidor próprio (Ktor + PostgreSQL) publicado no Railway e está **publicado no Google Play em teste fechado**, aprovado pelo Google em 03/12/2026.
 
-## Estado atual e limites
+> O app é independente: não representa governo nem polícia, e os relatos **não** são enviados às autoridades. Em emergência, ligue 190.
 
-- A navegação principal usa uma única Activity e Navigation Compose (`NavHost`).
-- As telas são Kotlin, Jetpack Compose e Material 3; `CitizenViewModel` concentra estado e ações compartilhadas. `IncidentRepository` e `PublicSafetyRepository` conectam o ViewModel aos dados locais e remotos.
-- Relatos exibidos incluem exemplos locais. Novos relatos e confirmações são gravados no banco Room do aparelho; não existe sincronização entre usuários ou backend.
-- O serviço de rede usa Ktor para consultas externas limitadas de clima, páginas públicas e Overpass/OpenStreetMap. INMET/CGE e Metrô são interpretados por texto/HTML e podem falhar; os dados de distrito, rotas, Reels e muitos indicadores continuam fixos. A consulta OSM não representa contagem oficial Smart Sampa.
-- O conteúdo centralizado fica limitado a 720 dp em telas menores e 840 dp em telas muito largas; listas e áreas horizontais podem rolar em aparelhos compactos.
-- Em falhas, o app mantém dados de demonstração e apresenta um aviso. O formulário exige título, endereço e descrição.
-- O login, anonimato, pontuação, status de atendimento, rota segura, reels e botão SOS são demonstrações visuais. Não use as informações do protótipo para decisões de emergência.
-- Google Maps SDK depende de `MAPS_API_KEY` local. Sem chave, confira a alternativa de mapa disponível no app.
+## Estado atual (dezembro de 2026)
+
+| Área | O que funciona hoje |
+|---|---|
+| Conta | Cadastro e login reais (JWT com renovação automática), modo visitante, aceite dos termos, exclusão de conta pelo app e pela web |
+| Relatos | Mapa com relatos de moradores, filtros por categoria e raio, publicação com texto, foto ou vídeo, confirmar, denunciar e bloquear autor |
+| Banco local | Room guarda os relatos no aparelho e sincroniza com o servidor; a lista é observada por `Flow` |
+| Vídeos | Feed estilo Reels com os vídeos dos relatos, com cache local para arquivos grandes |
+| SOS | Segurar 2 s abre o WhatsApp (ou SMS) com mensagem e localização para os guardiões cadastrados; o alerta fica registrado no servidor. O app não liga para a polícia sozinho |
+| Mobilidade | Status das linhas concedidas (ARTESP) e previsão de ônibus (SPTrans Olho Vivo), sempre via servidor |
+| Clima | Temperatura e condição atuais (Open-Meteo); sem resposta, mostra "Clima indisponível" |
+| Moderação | Relato com 3 denúncias de pessoas diferentes fica oculto até revisão |
+| Publicação | AAB 1.0.1 assinado, teste fechado ativo no Google Play; política de privacidade, termos e exclusão de conta no ar |
+
+**Limites conhecidos:** linhas do Metrô (1, 2, 3 e 15) e da CPTM ainda não aparecem no status (a API da ARTESP cobre só as concedidas); não há rotas calculadas nem notificações push; os dados de perfil editáveis (foto, telefone, endereço) ficam só no aparelho.
 
 ## Capturas de tela
 
-Imagens do tema claro reaproveitadas da galeria/apresentação do projeto para ilustrar o design; não são capturas desta build revisada. Algumas telas exibem dados demonstrativos. Após instalar e testar o APK, substitua-as por capturas atuais do aplicativo.
+Capturas do app real (as mesmas da Play Store). Os relatos que aparecem foram criados num servidor local de teste, não em produção.
 
-<img src="docs/screenshots/tela-01.png" alt="Tela 1 do protótipo" width="150"> <img src="docs/screenshots/tela-02.png" alt="Tela 2 do protótipo" width="150"> <img src="docs/screenshots/tela-03.png" alt="Tela 3 do protótipo" width="150">
-<img src="docs/screenshots/tela-04.png" alt="Tela 4 do protótipo" width="150"> <img src="docs/screenshots/tela-05.png" alt="Tela 5 do protótipo" width="150"> <img src="docs/screenshots/tela-06.png" alt="Tela 6 do protótipo" width="150">
-<img src="docs/screenshots/tela-07.png" alt="Tela 7 do protótipo" width="150"> <img src="docs/screenshots/tela-08.png" alt="Tela 8 do protótipo" width="150"> <img src="docs/screenshots/tela-09.png" alt="Tela 9 do protótipo" width="150">
-<img src="docs/screenshots/tela-10.png" alt="Tela 10 do protótipo" width="150"> <img src="docs/screenshots/tela-11.png" alt="Tela 11 do protótipo" width="150"> <img src="docs/screenshots/tela-12.png" alt="Tela 12 do protótipo" width="150">
+<img src="loja/prints/01-inicio.png" alt="Início: mapa com relatos" width="180"> <img src="loja/prints/02-relatos.png" alt="Relatos perto de você" width="180"> <img src="loja/prints/03-sos.png" alt="SOS para os guardiões" width="180"> <img src="loja/prints/04-mobilidade.png" alt="Mobilidade: trilhos e ônibus" width="180">
+
+## Arquitetura
+
+```text
+App Android (Kotlin, Compose, MVVM)
+  ├─ Room (cache local dos relatos)
+  ├─ Ktor Client ──HTTPS──► Servidor Ktor (Railway) ──► PostgreSQL 18 (Flyway)
+  │                              ├─► ARTESP (via intermediário em São Paulo, Vercel)
+  │                              └─► SPTrans Olho Vivo
+  ├─ Ktor Client ──► Open-Meteo (clima)
+  └─ Google Maps Compose
+```
+
+- **MVVM:** `CitizenViewModel`, `AuthViewModel` e `TransitViewModel` guardam o estado das telas; as telas Compose só exibem e chamam ações.
+- **Repositórios:** `IncidentRepository` (Room + servidor) e `PublicSafetyRepository` (clima e catálogo de fontes) separam a UI dos dados.
+- **Rede:** `BackendHttp` centraliza o Ktor Client (timeouts, token, renovação do token e tratamento de erro em `ApiResult`).
+- **Servidor (`:server`):** Ktor + Netty, JWT, senhas com BCrypt, limite de tentativas de login, HikariCP, migrações Flyway, mídia em volume persistente, testes com Postgres embutido.
 
 ## Tecnologias
 
-Kotlin, Android Gradle Plugin, Jetpack Compose, Material 3, Navigation Compose, ViewModel, Room, KSP, Ktor Client, Google Maps Compose e APIs/páginas públicas consultadas pelo serviço remoto.
+Kotlin 2.2, Jetpack Compose, Material 3, Navigation Compose, ViewModel, Room + KSP, Ktor Client 3 e corrotinas, Google Maps Compose. Servidor: Ktor Server, PostgreSQL 18, Flyway, HikariCP, JWT, BCrypt, Docker no Railway.
 
 ## Requisitos de desenvolvimento
 
-- Android Studio compatível com Android Gradle Plugin 9.4.1.
-- JDK 17 ou a versão recomendada pelo Android Studio/Gradle instalado.
-- Android SDK Platform 37 e Build Tools compatíveis.
-- Dispositivo ou emulador Android 7.0 (API 24) ou superior.
-- Conexão com internet na primeira sincronização do Gradle.
-- Chave do Google Maps opcional para a visualização nativa do mapa.
+- Android Studio com Android Gradle Plugin 9.4.1 (use o JBR do próprio Android Studio como JDK).
+- Android SDK Platform 37; aparelho ou emulador Android 7.0 (API 24) ou superior.
+- Internet na primeira sincronização do Gradle.
+- `MAPS_API_KEY` no `local.properties` para o mapa do Google (sem ela, o app usa o mapa alternativo).
 
 ## Abrir e executar
 
-1. Clone este repositório e abra a raiz no Android Studio.
-2. Aguarde o Gradle sincronizar. Se precisar do mapa Google, crie `local.properties` na raiz e adicione `MAPS_API_KEY=SUA_CHAVE`. Não envie essa chave ao Git.
-3. Selecione um emulador ou aparelho e a configuração `app`; pressione Run.
-4. Para gerar o APK de depuração, no Windows execute `gradlew.bat assembleDebug`. O arquivo será criado em `app/build/outputs/apk/debug/app-debug.apk`.
+1. Clone o repositório e abra a raiz no Android Studio. Aguarde o Gradle sincronizar.
+2. Crie `local.properties` na raiz com `MAPS_API_KEY=SUA_CHAVE` (nunca envie esse arquivo ao Git).
+3. Por padrão o app usa o servidor de produção. Para usar um servidor local, acrescente `BACKEND_URL=http://SEU_IP:8080/api/v1`.
+4. Selecione um aparelho ou emulador e a configuração `app`; clique em Run.
+
+Comandos (Windows):
+
+```powershell
+.\gradlew.bat assembleDebug        # APK de depuração
+.\gradlew.bat :app:testDebugUnitTest :server:test   # testes do app e do servidor
+.\gradlew.bat :server:run          # servidor local em http://localhost:8080
+```
+
+Para instalar pela loja: entre no teste fechado pelo link https://play.google.com/apps/testing/br.com.redecidada.app (só para contas na lista de testadores).
 
 ## Persistência
 
-Room salva os relatos e as confirmações no armazenamento local do app. Os dados são removidos se o usuário limpar os dados ou desinstalar o aplicativo. Não há backup/sincronização na nuvem implementados.
+- **No aparelho (Room):** tabela `incidents` com os relatos, confirmações e anexos; migrações v1→v3 preservam o que já estava salvo. Escolhido porque os relatos são registros estruturados, consultados e atualizados como linhas, e o `Flow` do DAO atualiza a tela sozinho. SharedPreferences guarda só a sessão e os dados de perfil locais.
+- **No servidor (PostgreSQL):** usuários, relatos, mídias, comentários, confirmações, denúncias, bloqueios, guardiões, alertas SOS e tokens de renovação (`server/src/main/resources/db/migration`).
 
 ## Estrutura principal
 
 ```text
 app/src/main/java/com/example/projetorevisao/
-├── MainActivity.kt                         # Activity, NavHost e composição do shell
-├── data/local/                             # Room: entidade, DAO e banco local
-├── data/repository/                        # Repositórios local e remoto
-├── data/remote/SpPublicSafetyApiService.kt # Cliente Ktor e modelos de telemetria
-└── ui/
-    ├── components/                         # Mapa, ícones e navegação reutilizáveis
-    ├── screens/                            # Telas Compose
-    ├── theme/                              # Tema Material 3
-    └── viewmodel/CitizenViewModel.kt       # Estado e ações compartilhadas
+├── MainActivity.kt          # Activity única, NavHost e barra inferior
+├── data/local/              # Room: banco, DAO e entidade
+├── data/remote/             # Ktor: BackendHttp, AuthApi, SosApi, TransitApi, clima
+├── data/repository/         # IncidentRepository e PublicSafetyRepository
+├── data/session/            # sessão e perfil local
+└── ui/                      # telas, componentes, design system, tema e ViewModels
+server/                      # API Ktor + PostgreSQL (deploy no Railway)
+relay-artesp/                # intermediário em São Paulo para a API da ARTESP
 ```
 
-## Entrega e apresentação
+## Testes
 
-- A apresentação em sete partes é material de apresentação do grupo; a defesa definida pelo professor é individual e inclui demonstração do app e leitura de código.
-- Antes da entrega final, alinhe o escopo com a proposta aprovada, preencha os nomes/curso/docente, inclua capturas atuais, complete o diário de IA no modelo da disciplina e assine a versão release com a chave oficial do grupo.
-- O APK `debug` gerado localmente é assinado com a chave de depuração desta máquina e serve para instalação/teste. Não é uma assinatura release de distribuição.
+52 testes automatizados: 16 no app (regras da tela inicial, perfil, catálogo de fontes) e 36 no servidor (autenticação, relatos, moderação, SOS, transporte e importação de dados), rodando com Postgres embutido.
 
 ## Materiais do trabalho final
 
@@ -73,3 +100,4 @@ app/src/main/java/com/example/projetorevisao/
 - [Roteiro da defesa individual](docs/defesa_individual.md)
 - [Diário de uso de IA](docs/DIARIO_IA.md)
 - [Relatório técnico em DOCX](docs/Relatorio_Tecnico_Rede_Cidada.docx) e [em PDF](docs/Relatorio_Tecnico_Rede_Cidada.pdf)
+- [Respostas do Play Console](PLAY_CONSOLE_RESPOSTAS.md)
