@@ -1,27 +1,43 @@
 # Requisitos do trabalho final e situação do projeto
 
-Este checklist separa o que está implementado e verificado do que ainda depende de material, decisão ou teste da equipe. A base é o enunciado do trabalho final e o estado atual do repositório.
+Comparação com a proposta do trabalho final ("Trabalho Final — o seu app, maduro", Prof. Marnes, 2026/2). Situação em 03/12/2026.
 
-| Requisito | Situação | Evidência ou pendência |
+## 1. O que o app precisa ter
+
+| Requisito (pontos) | Situação | Evidência |
 |---|---|---|
-| Arquitetura MVVM e separação entre interface e dados | Implementado no protótipo | `MainActivity.kt`, telas Compose, `CitizenViewModel`, repositórios e fontes Room/Ktor. Não há camada de domínio independente. |
-| Jetpack Compose, Material 3, navegação e adaptação a telas | Implementado no protótipo | `NavHost`, barra inferior e limite de largura do conteúdo em telas maiores. A adaptação visual ainda deve ser conferida em aparelhos reais. |
-| Persistência local com Room ou Firestore | Implementado com Room | Relatos e confirmações são gravados localmente; não há sincronização entre usuários. |
-| API externa com Ktor e corrotinas | Implementado de forma limitada | Ktor consulta Open-Meteo e páginas públicas; há timeout, cancelamento e fallbacks. A consulta de transporte pesquisa uma expressão no HTML, não fornece um status operacional completo. |
-| Erros de rede e entrada inválida | Tratamento implementado | Timeout/fallback e aviso na interface; formulário exige título, endereço e descrição. Não foram executados testes automatizados nesta etapa. |
-| Coerência com a proposta aprovada em 19/08 | Pendente de conferência | A proposta aprovada não está disponível entre os arquivos analisados. A equipe precisa comparar o escopo antes de declarar conformidade. |
-| Continuidade no repositório GitHub do grupo | Pendente de publicação | As mudanças estão na cópia local, na branch `agent-complete-final-requirements`; não foi feito commit nem push. O grupo deve revisar e publicar pelo fluxo combinado. |
-| README com execução e capturas | Parcialmente atendido | O README tem requisitos, execução, limites e imagens da galeria/apresentação. As capturas não foram feitas a partir desta build revisada; substituir por capturas atuais após o teste manual. |
-| Relatório técnico de 3 a 6 páginas | Atendido nesta versão | O relatório tem quatro páginas e cobre decisões, Room, desafios e limitações. DOCX e PDF foram renderizados e conferidos visualmente. |
-| Diário consolidado de uso de IA | Parcialmente atendido | Há um resumo honesto do histórico recuperável. Datas antigas, transcrições completas e modelo oficial da disciplina não estão disponíveis; conferir e transferir para o formato exigido. |
-| APK/AAB assinado e ícone de alta resolução | APK de teste atendido | O APK debug foi compilado e sua assinatura verificada; o ícone `xxxhdpi` mede 192 × 192 px. Uma publicação/release com chave oficial do grupo não foi preparada. |
-| Defesa individual de aproximadamente 10 minutos | Material preparado | `docs/defesa_individual.md` traz roteiro, demonstração e trechos para estudar. O estudante ainda precisa praticar a apresentação e a leitura do código. |
-| Teste real em aparelho/emulador | Pendente | A compilação não confirma instalação e comportamento no dispositivo. O teste manual e o registro de capturas atuais ainda precisam ser feitos. |
+| Arquitetura MVVM (0,75) | ✅ Atendido | Telas em `ui/screens` só exibem e chamam ações; estado em `CitizenViewModel`, `AuthViewModel` e `TransitViewModel`; dados em `data/repository`, `data/local` e `data/remote`. |
+| Compose + Material 3, navegação e telas de vários tamanhos (0,5) | ✅ Atendido | `NavHost` em `MainActivity.kt` com barra inferior de 5 áreas; tema Material 3 claro/escuro; largura limitada em tablets. |
+| Persistência em banco (Room ou Firestore) (0,75) | ✅ Atendido | Room (`CitizenDatabase`, `IncidentDao`, `IncidentEntity`) como cache offline dos relatos, sincronizado com o servidor, com migrações v1→v3 e lista observada por `Flow`. |
+| API externa com Ktor e corrotinas (0,6) | ✅ Atendido | `BackendHttp` (servidor próprio, token e renovação) e `SpPublicSafetyApiService` (Open-Meteo), funções `suspend` em `Dispatchers.IO` com timeouts. Trilhos (ARTESP) e ônibus (SPTrans) via servidor. |
+| Tratamento de erros, sem crashes (0,4) | ✅ Atendido | `ApiResult` (sucesso/falha com mensagem), cancelamento relançado, mensagens claras ("Clima indisponível", "Sem previsão no momento"), validação do formulário de relato, relato salvo no aparelho quando não há internet. |
+| Coerência com o escopo de 19/08 | ⚠️ Explicar na defesa | Tema mantido (segurança comunitária e mobilidade em SP). O escopo cresceu: servidor, contas e publicação na loja. A proposta escrita de 19/08 não está no repositório. |
 
-## Limites que devem ser mantidos na apresentação
+## 2. Entregáveis
 
-- Login, envio de relatos a autoridades, notificações, geolocalização do aparelho e SOS conectado não estão implementados.
-- Relatos carregados para demonstração, vídeos, pontuação, contatos, trajetos e a maioria dos indicadores são exemplos, não fatos verificados.
-- A faixa meteorológica é calculada pelo protótipo a partir de consultas parciais e não substitui avisos oficiais.
-- O mapa não exibe contagem oficial Smart Sampa; o app não calcula nem valida rotas seguras.
-- O APK entregue é de depuração. Não publicar nem tratar como versão release.
+| Entregável (pontos) | Situação | Evidência |
+|---|---|---|
+| Repositório GitHub com histórico | ✅ Atendido | Mais de 50 commits e mudanças entrando por pull request. O histórico do Git começa em 07/10; o período anterior está no diário. |
+| README.md (0,5) | ✅ Atendido | Estado atual, capturas reais, arquitetura, requisitos, execução, testes e persistência. |
+| Relatório técnico de 3 a 6 páginas (0,5) | ✅ Atendido | `docs/Relatorio_Tecnico_Rede_Cidada.docx` e `.pdf`, 5 páginas, com a justificativa do Room. |
+| Diário de IA consolidado (0,5) | ⚠️ Falta a sua parte | `docs/DIARIO_IA.md` cobre 19/08 a 03/12. **Preencher a seção "5. Minha revisão" antes da defesa.** |
+| APK ou AAB assinado + ícone (0,5) | ✅ Atendido | AAB 1.0.1 assinado com a chave de upload (aceito pela Play Store); ícone 512 × 512 px em `loja/icone-512.png`. |
+| Bônus: publicação real (+0,5) | ✅ Atendido | Google Play, teste fechado aprovado em 03/12/2026. |
+
+## 3. Qualidade verificada
+
+- **Testes automatizados:** 52 (16 no app, 36 no servidor com PostgreSQL embutido). Comando: `.\gradlew.bat :app:testDebugUnitTest :server:test`.
+- **Aparelho real:** app instalado pela Play Store; mapa, relatos e clima conferidos em 03/12.
+- **Revisão de política da Play:** auditoria de permissões, conteúdo de usuários, exclusão de conta, Data safety e textos (PR #11).
+
+## 4. Defesa oral (5,0)
+
+Roteiro, linhas para estudar e respostas para mudanças de requisito em [`docs/defesa_individual.md`](defesa_individual.md).
+
+## 5. O que dizer sobre os limites
+
+- Os relatos são de moradores e não são verificados pela polícia; o app avisa isso na tela.
+- O SOS avisa os guardiões (WhatsApp ou SMS) e não liga para a polícia sozinho.
+- O status de trilhos cobre as linhas concedidas (ARTESP); Metrô (1, 2, 3, 15) e CPTM ainda não aparecem.
+- A publicação para todos depende dos 14 dias de teste fechado com 12 testadores exigidos pelo Google para contas novas.
+- A versão instalada é a 1.0.1; a correção do clima sem resposta (PR #11) entra na próxima versão da loja.

@@ -1,68 +1,81 @@
-# Defesa individual Rede Cidadã SP
+# Defesa individual — Rede Cidadã SP
 
-## Roteiro de 10 minutos
+A defesa tem 4 passos (cerca de 10 min): **(1)** você mostra o app funcionando (3 min); **(2)** o professor escolhe uma linha do código; **(3)** você explica o que ela faz, por que está ali e o que quebra sem ela; **(4)** ele muda um requisito e você aponta onde mexeria.
 
-**0:00–1:00 — Apresentação.** “O Rede Cidadã SP é um protótipo Android que organiza numa interface demonstrações de relatos comunitários, contexto urbano e recursos de apoio. Ele não envia denúncias a órgãos públicos nem substitui os canais oficiais.”
+## Antes de entrar
 
-**1:00–2:00 — Problema e público.** Explique a dificuldade de encontrar informações de contexto durante deslocamentos e o público de pessoas que circulam pela cidade. Apresente como proposta, não como resultado comprovado.
+- App instalado pela Play Store (teste fechado), com internet e localização ligadas. Faça login antes.
+- Tenha pelo menos 1 guardião cadastrado (pode ser o seu próprio número) para mostrar o SOS sem assustar ninguém.
+- Android Studio aberto no projeto, com `MainActivity.kt`, `CitizenViewModel.kt`, `IncidentRepository.kt`, `IncidentDao.kt` e `BackendHttp.kt` em abas.
+- Releia a seção "Minha revisão" do `docs/DIARIO_IA.md`: o professor pode perguntar sobre ela.
 
-**2:00–3:00 — Solução proposta.** Mostre mapa/lista, filtros, cadastro local de relato, mobilidade, perfil e tela SOS. Deixe claro que há telas/dados de exemplo.
+## Passo 1 — Demonstração (3 minutos)
 
-**3:00–6:00 — Demonstração do app.** 3:00 abrir início e filtros; explique que os relatos previamente carregados são fictícios; 4:00 salvar um relato, explicando que Room grava somente no aparelho; 5:00 mostrar clima consultado quando disponível e deixar claro que a faixa é calculada pelo protótipo; na tela de mobilidade, os trajetos e a maioria dos números são exemplos, e a busca do Metrô apenas procura uma expressão no HTML; 5:40 abrir SOS e dizer que é apenas visual.
+**0:00 — Uma frase.** "O Rede Cidadã é um app Android em que moradores de São Paulo avisam uns aos outros sobre o que acontece na rua. Ele está publicado na Play Store em teste fechado, aprovado pelo Google."
 
-**6:00–7:30 — Tecnologias e arquitetura.** Kotlin/Compose/Material 3 na UI; MainActivity configura NavHost; telas em `ui/screens`; estado e ações em `CitizenViewModel`; `IncidentRepository` e `PublicSafetyRepository` organizam o acesso às fontes Room e Ktor. O fluxo é tela → ViewModel → repositório → DAO/serviço → estado observado pela tela.
+**0:20 — Início.** Mapa com os relatos perto de mim, filtros por categoria e raio, clima atual. "Os relatos vêm do servidor e ficam guardados no Room do aparelho; sem internet, a lista continua aparecendo."
 
-**7:30–9:00 — Código.** Abra um trecho escolhido pelo professor. Diga o que recebe, o que altera/retorna e quem usa. Se remover a linha, explique o efeito direto no fluxo e na UI, sem adivinhar.
+**1:00 — Relatar.** Publique um relato curto (título, endereço, descrição; foto opcional). Mostre que ele aparece na hora no mapa. Se deixar um campo vazio, o formulário avisa.
 
-### Trechos para estudar antes da defesa
+**1:40 — Mobilidade.** Status das linhas (ARTESP) e previsão de ônibus (SPTrans). "Isso vem do nosso servidor, que consulta as fontes oficiais."
 
-- `MainActivity.kt`, função local `navigateTo`: recebe uma rota, pede ao NavController que navegue e configura estado único/restaurado para as áreas da navegação. Se a chamada `navController.navigate(route)` for removida, o destino nunca será aberto. `NavHost` liga cada nome de rota à tela correspondente.
-- `MainActivity.kt`, variável `contentMaxWidth`: limita o conteúdo central em telas largas (720 ou 840 dp); em celulares, ele continua usando a largura disponível. Se o limite for removido, telas longas podem ficar excessivamente esticadas em tablets.
-- `IncidentDao.observeAll()` e `IncidentRepository`: o DAO observa a tabela como `Flow`; o repositório expõe essa consulta ao ViewModel. Sem a observação, a lista não receberia automaticamente as alterações que vêm do banco.
-- `CitizenViewModel.addIncident()` e `persistIncident()`: primeiro cria/insere o relato na lista de estado, depois pede ao repositório para gravá-lo em Room. Se retirar a persistência, o relato some ao encerrar/reiniciar o app.
-- `SpPublicSafetyApiService.getText()`: executa uma requisição Ktor com timeout e converte erro HTTP/falha de rede em ausência de resposta; o chamador então mantém os valores demonstrativos. Cancelamento de coroutine é repropagado. Se ignorar a falha, a tela não consegue distinguir dado consultado de fallback.
-- `ReportIncidentSheet.kt`, `formError`: impede salvar quando título, endereço ou descrição estão vazios e mostra um aviso. Removê-lo permite submeter campos inválidos.
+**2:10 — SOS.** Segure o botão 2 s: abre o WhatsApp com a mensagem e a localização para o guardião. "O app não liga para a polícia sozinho; o 190 fica a um toque."
 
-**Mudança de requisito: “e se a lista precisasse ser ordenada pelo título?”** Eu alteraria o `val incidents` calculado em `CitizenViewModel.kt`, que já filtra os relatos. Depois do `filter`, acrescentaria `sortedBy { it.title.lowercase() }`. A tela inicial continua observando a mesma propriedade e passaria a receber a lista ordenada. Se a ordenação pedida fosse por data, primeiro seria necessário guardar uma data/hora real em `IncidentAlert` e `IncidentEntity`; o campo `timeAgo` é texto e não serve como chave cronológica confiável.
+**2:40 — Perfil.** Conta, score, fontes de dados, termos e excluir conta. Feche com: "Por trás disso tem um servidor Ktor com PostgreSQL no Railway, login com JWT e 52 testes automatizados."
 
-**9:00–10:00 — Limites e próximos passos.** Backend e sincronização multiusuário, login real, rotas reais, SOS conectado, validação oficial de fontes, testes e assinatura release do grupo são próximos passos. Não afirmar que estão prontos.
+## Passo 2 e 3 — Linhas que valem estudar
+
+Para qualquer linha, responda nesta ordem: **o que faz → por que está ali → o que quebra se eu tirar**.
+
+| Onde | O que faz | Se tirar |
+|---|---|---|
+| `MainActivity.kt:113` `fun navigateTo(route)` | Pede ao `NavController` para abrir a rota da barra inferior, guardando e restaurando o estado de cada aba. | A barra inferior não troca de tela (ou perde a rolagem de cada aba). |
+| `MainActivity.kt:176` `NavHost(...)` | Liga cada nome de rota ("home", "metro", "sos"…) à tela Compose correspondente. | Nenhuma tela é exibida; a navegação inteira deixa de existir. |
+| `IncidentDao.kt:11` `@Query(... ORDER BY createdAtEpochMs DESC)` `observeAll(): Flow` | Lê todos os relatos do Room, do mais novo para o mais antigo, e avisa sempre que a tabela muda. | A tela não recebe os relatos salvos; sem o `ORDER BY`, a ordem fica aleatória. |
+| `CitizenViewModel.kt:270` `repository.observeIncidents().collect { … }` | Escuta o `Flow` do banco e substitui a lista do estado a cada mudança. | Relatos novos, sincronizados ou apagados não aparecem na tela até reabrir o app. |
+| `CitizenViewModel.kt:284` `val incidents` | Lista que a tela mostra: aplica filtro de categoria e busca e calcula a distância real até cada relato. | Filtro e busca param de funcionar; a distância some. |
+| `IncidentRepository.kt:39` `dao.upsert(incident)` (em `submitNew`) | Grava o relato no aparelho **antes** de enviar ao servidor. | Sem internet, o relato se perde; com internet, demora para aparecer na tela. |
+| `IncidentRepository.kt:60-61` `deleteById` + `upsert(created)` | Troca a cópia local pela versão do servidor (que tem outro id). | O relato aparece duplicado na lista. |
+| `IncidentRepository.kt:92-94` `upsertAll` + `deleteServerCopiesExcept` | Na sincronização, atualiza as cópias e apaga do aparelho o que o servidor removeu (moderação, exclusão). | Relatos removidos pela moderação continuam aparecendo no aparelho. |
+| `CitizenDatabase.kt` `MIGRATION_2_3` | Acrescenta colunas novas sem apagar os relatos de quem já tinha o app. | Quem atualiza o app quebra ao abrir (ou perde os dados, se usar migração destrutiva). |
+| `BackendHttp.kt:122` `if (authenticated && status == 401)` | Token expirou: renova uma vez e repete a chamada. | O usuário é "deslogado" a cada 15 min, no meio do uso. |
+| `BackendHttp.kt:151` `refreshMutex.withLock` | Garante que só uma renovação de token aconteça por vez. | Duas telas renovam juntas, uma invalida o token da outra e o usuário cai da conta. |
+| `BackendHttp.kt:29` `sealed interface ApiResult` | Todo retorno de rede é `Success` ou `Failure(mensagem, status)`; quem chama é obrigado a tratar os dois. | Erros de rede viram exceções soltas e podem derrubar o app. |
+| `SosScreen.kt:192` `withTimeoutOrNull(5_000) { … currentLocation() }` | Espera no máximo 5 s pelo GPS; se não vier, manda o SOS sem localização. | Com GPS lento o SOS fica travado — justo na emergência. |
+| `SosScreen.kt:125` `https://wa.me/…?text=…` | Abre a conversa do WhatsApp com o guardião e a mensagem pronta. | O SOS não chega ao guardião (cai no SMS, se houver). |
+| `ReportIncidentSheet.kt:363` `if (title.isBlank() \|\| …)` | Impede publicar relato sem título, endereço ou descrição e mostra o aviso. | Relatos vazios vão para o servidor e para o mapa de todo mundo. |
+| `SpPublicSafetyApiService` `fetchLiveWeatherSafety` (`catch` + `conditionLabel = ""`) | Se o Open-Meteo falhar, devolve condição vazia e a tela mostra "Clima indisponível". | Uma falha de rede derruba a tela ou mostra clima errado. |
+
+**Se não souber uma linha:** leia em voz alta, diga o tipo do que ela recebe e devolve, procure quem chama (Ctrl+clique / "Find usages") e explique o primeiro efeito visível. Dizer "não sei, mas eu verificaria aqui" vale mais do que inventar.
+
+## Passo 4 — Mudanças de requisito prováveis
+
+- **"E se a lista precisasse ser ordenada?"** Em `CitizenViewModel.kt`, no `val incidents` (linha 284), depois do `.map { … }`:
+  - por distância: `.sortedBy { it.distanceMeters }`;
+  - por confirmações: `.sortedByDescending { it.confirmations }`;
+  - por título: `.sortedBy { it.title.lowercase() }`.
+  Por data já vem ordenado do banco (`ORDER BY createdAtEpochMs DESC` no DAO); para inverter, mudaria a query para `ASC`. A tela não muda: ela só lê `incidents`.
+- **"E se precisasse de um campo novo no relato (ex.: gravidade)?"** `IncidentEntity` (coluna nova) + `MIGRATION_3_4` e versão 4 no `CitizenDatabase`; `IncidentAlert` e a conversão no ViewModel; campo no `ReportIncidentSheet`; no servidor, migração Flyway `V2__…sql` e a rota de relatos.
+- **"E se o SOS tivesse que mandar para todos os guardiões de uma vez?"** `SosScreen.kt`, função `sendSos()`: hoje com 1 guardião abre o WhatsApp direto e com vários pede para escolher; trocaria para `composeSms(phones, text)`, que já aceita a lista inteira.
+- **"E se a busca tivesse que olhar também o bairro?"** No `val incidents`, acrescentar `alert.neighborhood.contains(searchQuery, ignoreCase = true)` no `matchesQuery`.
+- **"E se o app tivesse que funcionar sem login para publicar?"** Hoje o servidor exige conta (`401`) e o relato fica salvo só no aparelho (`SAVED_LOCALLY_LOGIN_REQUIRED` no `submitNew`). Mudaria a rota de relatos no servidor e a mensagem no ViewModel.
 
 ## Perguntas prováveis
 
-**O que é o app?** Um protótipo Android de segurança comunitária e mobilidade urbana.
+**Por que Room e não só SharedPreferences?** Relatos são registros estruturados que preciso consultar, ordenar e atualizar como linhas; o DAO deixa isso explícito e o `Flow` atualiza a tela sozinho. SharedPreferences guarda só a sessão e o perfil local.
 
-**Qual problema busca resolver?** A proposta busca reunir informações de contexto e relatos para apoiar a percepção de segurança nos deslocamentos; o protótipo não comprova impacto real.
+**O Room não ficou redundante com o servidor?** Não: é o cache offline. O app abre mostrando o que já tinha, grava o relato antes de enviar e funciona sem internet; o servidor é a fonte da verdade, e a sincronização acerta as diferenças.
 
-**Como tenta resolver?** Organiza essas informações em telas de mapa, relatos, mobilidade, clima e apoio. Parte dos dados é fixa e o envio do relato é apenas local.
+**Onde estão as corrotinas?** Todas as chamadas de rede são `suspend` e rodam em `Dispatchers.IO`; o ViewModel lança com `viewModelScope.launch`, que cancela tudo sozinho quando a tela some. `CancellationException` é sempre relançada, nunca engolida.
 
-**Quem é o público?** Pessoas que circulam por São Paulo e gostariam de consultar esse tipo de informação. É o público pretendido, não uma base de usuários medida.
+**O login é real?** Sim. Senha com hash BCrypt no servidor, token JWT de curta duração e token de renovação; `BackendHttp` renova sozinho quando recebe 401.
 
-**Quais tecnologias?** Kotlin, Jetpack Compose, Material 3, Navigation Compose, ViewModel, Room, KSP, Ktor e Google Maps Compose.
+**O SOS chama a polícia?** Não, e isso é intencional: ele avisa os guardiões pelo WhatsApp (ou SMS) com a localização e registra o alerta no servidor. O botão do 190 abre o discador; nunca liga sozinho.
 
-**Por que Room?** O relato tem campos estruturados; uma entidade e DAO permitem gravar/consultar esses registros e observar mudanças com `Flow`. É mais adequado a esses registros do que guardar tudo em preferências chave/valor. A implementação é local, portanto não sincroniza entre pessoas.
+**Os dados são oficiais?** Os relatos são de moradores e não são verificados pela polícia (o app avisa isso). Trilhos vêm da ARTESP, ônibus da SPTrans e clima do Open-Meteo. O Google chegou a recusar o app por faltar o link dessas fontes; corrigi a descrição e ele foi aprovado em 03/12.
 
-**O que Room salva?** Relatos e confirmações no banco SQLite local do dispositivo. Não envia ao servidor nem sincroniza.
+**O que foi mais difícil?** A ARTESP bloqueia servidores fora do Brasil: criei um intermediário em São Paulo. E a recusa do Google, que me fez auditar o app inteiro e remover dados que eram fixos no código.
 
-**A API está toda em tempo real?** Não. Existem consultas externas limitadas; alguns valores e telas são demonstrativos. A tela deve ser explicada com esse limite.
+**Como a IA foi usada?** Ela escreveu boa parte do código a partir dos meus pedidos; cada mudança entrou por pull request e eu revisei e testei antes de mesclar. Senhas, pagamentos e a decisão de publicar ficaram comigo. Está tudo no diário.
 
-**O app usa sua localização?** Não. O bairro é escolhido manualmente; a permissão de localização não é solicitada. Distâncias e pontos do mapa são referências ilustrativas.
-
-**A Linha 1 aparece como normal ou com velocidade reduzida?** O protótipo só verifica se a expressão “Velocidade Reduzida” aparece numa página HTML. Encontrar ou não encontrar o texto não confirma a operação da linha; os dados das demais linhas são exemplos.
-
-**A pontuação, a verificação do perfil ou a triagem de relatos usam IA?** Não. Esses elementos são demonstrativos; o protótipo não verifica identidade nem analisa relatos com inteligência artificial.
-
-**O botão SOS chama a polícia?** Não. No protótipo ele só muda o estado visual; emergências reais devem usar os canais oficiais.
-
-**O login autentica?** Não. É uma navegação demonstrativa sem validação real de credenciais.
-
-**Como explicaria uma linha escolhida?** Identifique a variável/função, explique a entrada, a operação e o efeito. Depois trace quem chama o trecho. Se a linha fosse removida, descreva o primeiro efeito observável e reconheça o que não souber.
-
-**Onde faria uma alteração?** Para campo/validação do relato: `ReportIncidentSheet.kt`; para estado e regras: `CitizenViewModel.kt`; para gravar no banco: `data/local` e a integração no ViewModel; para consulta externa: `SpPublicSafetyApiService.kt`; para rota/navegação: `MainActivity.kt`.
-
-## Antes de apresentar
-
-- Instale e abra o APK no aparelho/emulador.
-- Desative a expectativa de dados oficiais; explique os exemplos e limites antes da demonstração.
-- Não apresente trajetos, horários, contatos, contagens, relatos ou vídeos demonstrativos como informações atuais ou confirmadas.
-- Separe um trecho de `MainActivity.kt`, um do ViewModel, um do DAO Room e um do serviço Ktor para estudar.
-- Confirme com o grupo qual escopo foi aprovado em 19 de agosto; este arquivo não inventa essa aprovação.
+**O que ainda falta?** Completar 14 dias com 12 testadores para abrir a produção; incluir as linhas do Metrô e da CPTM no status; notificações push.
