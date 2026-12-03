@@ -52,7 +52,6 @@ O repositório já traz `railway.json` (na raiz) e `server/Dockerfile`. O Railwa
    | `ARTESP_API_KEY` | chave da API Trilhos |
 
    `APP_ENV=production`, `TRUST_PROXY=true`, `SEED_DEMO_DATA=false` e `MEDIA_DIR` já vêm do Dockerfile.
-   A troca do SQLite antigo para o Postgres está em [`MIGRACAO_POSTGRES.md`](MIGRACAO_POSTGRES.md).
 
    Para gerar um `JWT_SECRET` no Windows (PowerShell):
    ```powershell
