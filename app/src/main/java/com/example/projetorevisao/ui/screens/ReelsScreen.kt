@@ -149,7 +149,17 @@ fun CitizenReelsScreen(
             actionMessage = viewModel.incidentActionMessage,
             onReport = { reason, details, done -> viewModel.reportIncident(selectedIncident.id, reason, details, done) },
             onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) },
-            onDeleteOwn = { viewModel.deleteOwnIncident(selectedIncident.id) }
+            onDeleteOwn = { viewModel.deleteOwnIncident(selectedIncident.id) },
+            timeline = viewModel.detailTimeline,
+            comments = viewModel.detailComments,
+            commentsLoading = viewModel.detailCommentsLoading,
+            commentsError = viewModel.detailCommentsError,
+            canComment = viewModel.isLoggedIn,
+            isSendingComment = viewModel.isSendingComment,
+            defaultAnonymous = viewModel.anonymousReportingDefault,
+            onSendComment = { text, anonymous, onSent -> viewModel.sendComment(selectedIncident.id, text, anonymous, onSent) },
+            onCloseOwn = { viewModel.closeOwnIncident(selectedIncident.id) },
+            onShowOnMap = { onOpenOnMap(selectedIncident) }
         )
     }
 }

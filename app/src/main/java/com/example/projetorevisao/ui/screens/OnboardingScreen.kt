@@ -235,15 +235,15 @@ private fun BrandHeader() {
 private fun PreviewWhatsHappening() {
     Column(verticalArrangement = Arrangement.spacedBy(RcSpacing.xs), modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Exemplo do que você acompanha",
+            "O que você encontra no app",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FeatureRow(CitizenIcons.FloodWater, RcTone.WARNING, "Risco de alagamento na sua região", "Avisos de chuva forte e relatos")
-        FeatureRow(CitizenIcons.CarIncident, RcTone.CRITICAL, "Acidente que trava o trânsito na via", "Relato de morador · exemplo")
-        // Guia §2.1: mostrar relatos perto da pessoa, nunca rotular bairro como "perigoso".
-        FeatureRow(CitizenIcons.WarningTriangle, RcTone.CRITICAL, "Alertas de assalto perto do seu caminho", "Relatos da comunidade na sua região")
-        FeatureRow(CitizenIcons.Map, RcTone.INFO, "Mapa e transporte no mesmo lugar", "Trilhos, clima e ocorrências perto de você")
+        // Funções, não ocorrências: nada aqui pode parecer um alerta de verdade (B2 do Figma).
+        FeatureRow(CitizenIcons.FloodWater, RcTone.WARNING, "Alertas e desastres na região", "Chuva forte, alagamento e incêndio relatados por moradores")
+        FeatureRow(CitizenIcons.CarIncident, RcTone.CRITICAL, "O que trava o trânsito", "Acidentes e vias bloqueadas antes de você sair")
+        FeatureRow(CitizenIcons.Train, RcTone.INFO, "Transporte", "Situação de metrô e trem, e ônibus perto de você")
+        FeatureRow(CitizenIcons.Map, RcTone.SAFE, "Mapa das últimas 24 horas", "Só relatos recentes, perto de onde você está")
     }
 }
 
@@ -263,7 +263,7 @@ private fun FeatureRow(icon: androidx.compose.ui.graphics.vector.ImageVector, to
             Spacer(Modifier.width(RcSpacing.sm))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             }
         }
     }

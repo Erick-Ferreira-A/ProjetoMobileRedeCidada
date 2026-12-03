@@ -97,6 +97,7 @@ fun CitizenProfileScreen(
     onLoggedOut: () -> Unit = {},
     onEditProfile: () -> Unit = {},
     onOpenGuardians: () -> Unit = {},
+    onOpenMyReports: () -> Unit = {},
     onComingSoon: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -156,6 +157,9 @@ fun CitizenProfileScreen(
         item(key = "shortcuts") {
             SectionCard {
                 ProfileRow(CitizenIcons.Groups, "Guardiões", "Quem recebe seu aviso de SOS") { onOpenGuardians() }
+                ProfileRow(CitizenIcons.LocationPin, "Meus relatos", "Os que você publicou nas últimas 24 h") {
+                    if (loggedIn) onOpenMyReports() else onRequestLogin()
+                }
             }
         }
 

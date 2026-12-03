@@ -56,6 +56,10 @@ import com.example.projetorevisao.ui.screens.CitizenProfileScreen
 import com.example.projetorevisao.ui.screens.CitizenReelsScreen
 import com.example.projetorevisao.ui.screens.CitizenSosScreen
 import com.example.projetorevisao.ui.screens.ReportIncidentModalSheet
+import com.example.projetorevisao.ui.screens.MyReportsScreen
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import com.example.projetorevisao.ui.theme.CitizenSPTheme
 import com.example.projetorevisao.ui.theme.RcAppTheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -144,7 +148,7 @@ fun CitizenSPApp(
                         currentScreen = currentScreen,
                         areaLabel = viewModel.areaLabel,
                         onBack = {
-                            if (currentScreen == "profile/edit") navController.popBackStack() else navigateTo("home")
+                            if (currentScreen == "profile/edit" || currentScreen == "profile/reports") navController.popBackStack() else navigateTo("home")
                         },
                         onSosClick = { navigateTo("sos") }
                     )
@@ -240,7 +244,17 @@ fun CitizenSPApp(
                             onLoggedOut = { resetTo("login") },
                             onEditProfile = { navController.navigate("profile/edit") },
                             onOpenGuardians = { navigateTo("sos") },
+                            onOpenMyReports = { navController.navigate("profile/reports") },
                             onComingSoon = { what -> scope.launch { snackbar.showSnackbar("$what ainda está em integração. Em breve.") } }
+                        )
+                    }
+                    composable("profile/reports") {
+                        MyReportsScreen(
+                            viewModel = viewModel,
+                            onShowOnMap = { id ->
+                                viewModel.showIncidentOnMap(id)
+                                navigateTo("home")
+                            }
                         )
                     }
                     composable("profile/edit") {
@@ -258,16 +272,41 @@ fun CitizenSPApp(
                 }
             }
 
+            // Fim do envio: fecha o Relatar e avisa com "Desfazer" (exclui o relato recém-publicado).
+            val submission = viewModel.lastReportSubmission
+            LaunchedEffect(submission) {
+                if (submission == null) return@LaunchedEffect
+                viewModel.consumeReportSubmission()
+                showReportSheet = false
+                navigateTo("home")
+                val id = submission.incidentId
+                // Fora do LaunchedEffect: consumir o evento reinicia o efeito e cancelaria o aviso.
+                if (submission.sent && id != null) scope.launch {
+                    val result = snackbar.showSnackbar(
+                        message = "Relato publicado",
+                        actionLabel = "Desfazer",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.deleteOwnIncident(id)
+                }
+            }
+
             if (showReportSheet) {
                 ReportIncidentModalSheet(
                     currentNeighborhood = viewModel.areaLabel,
                     defaultAnonymous = viewModel.anonymousReportingDefault,
                     onDismiss = { showReportSheet = false },
-                    onSubmitReport = { category, title, description, address, isAnonymous, attachments ->
-                        viewModel.addIncident(category, title, description, address, isAnonymous, attachments)
+                    onSubmitReport = { category, title, description, address, isAnonymous, attachments, lat, lon, neighborhood ->
+                        viewModel.addIncident(category, title, description, address, isAnonymous, attachments, lat, lon, neighborhood)
+                    },
+                    isLoggedIn = viewModel.isLoggedIn,
+                    onRequestLogin = {
                         showReportSheet = false
-                        navigateTo("home")
-                    }
+                        navController.navigate("login")
+                    },
+                    isSubmitting = viewModel.isSubmittingReport,
+                    startLatitude = viewModel.userLatitude,
+                    startLongitude = viewModel.userLongitude
                 )
         }
             }

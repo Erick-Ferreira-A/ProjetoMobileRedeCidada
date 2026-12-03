@@ -89,7 +89,9 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
         categoryFilter: String?,
         query: String?,
         viewerId: String? = null,
-        windowHours: Int = AppConfig.incidentWindowHours
+        windowHours: Int = AppConfig.incidentWindowHours,
+        /** Com valor: só os relatos desta pessoa ("Meus relatos"), inclusive os ocultos por denúncia. */
+        authorId: String? = null
     ): List<IncidentDto> {
         val list = mutableListOf<IncidentDto>()
         DatabaseFactory.getConnection().use { conn ->
@@ -99,14 +101,19 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                 "(SELECT COUNT(*) FROM comments m WHERE m.incident_id = incidents.id) AS comments_count, " +
                 (if (viewerId != null) "EXISTS(SELECT 1 FROM incident_confirmations c WHERE c.incident_id = incidents.id AND c.user_id = ?)"
                 else "FALSE") + " AS viewer_confirmed, " +
-                (if (viewerId != null) "COALESCE(reporter_id = ?, FALSE)" else "FALSE") + " AS viewer_is_author" +
-                " FROM incidents WHERE NOT hidden" +
+                (if (viewerId != null) "COALESCE(reporter_id = ?, FALSE)" else "FALSE") + " AS viewer_is_author, " +
+                "(SELECT MAX(c.created_at) FROM incident_confirmations c WHERE c.incident_id = incidents.id) AS last_confirmed_at, " +
+                "(SELECT COUNT(*) FROM incident_reports r WHERE r.incident_id = incidents.id) AS reports_received" +
+                " FROM incidents WHERE " + (if (authorId != null) "reporter_id = ?" else "NOT hidden") +
                 // windowHours é um Int da configuração (não vem do usuário).
                 " AND created_at > now() - interval '$windowHours hours'"
             val params = mutableListOf<String>()
             if (viewerId != null) {
                 params.add(viewerId) // viewer_confirmed
                 params.add(viewerId) // viewer_is_author
+            }
+            if (authorId != null) params.add(authorId) // reporter_id = ?
+            if (viewerId != null && authorId == null) {
                 sql += " AND id NOT IN (SELECT incident_id FROM incident_reports WHERE reporter_user_id = ?)"
                 params.add(viewerId)
                 sql += " AND (reporter_id IS NULL OR reporter_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?))"
@@ -161,7 +168,10 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                             aiSafetyRecommendation = safetyTipFor(category),
                             userConfirmed = rs.getBoolean("viewer_confirmed"),
                             viewerIsAuthor = rs.getBoolean("viewer_is_author"),
-                            createdAtEpochMs = createdAt
+                            createdAtEpochMs = createdAt,
+                            lastConfirmedAtEpochMs = rs.getTimestamp("last_confirmed_at")?.time,
+                            reportsReceived = if (authorId != null) rs.getInt("reports_received") else null,
+                            hiddenByReports = authorId != null && rs.getBoolean("hidden")
                         )
                     )
                 }
@@ -170,6 +180,42 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
         val media = mediaRepository.mediaForAll(list.map { it.id })
         return list.map { it.copy(media = media[it.id].orEmpty()) }
     }
+
+    /** "Meus relatos": só as últimas 24 h, como no mapa (o autor também deixa de ver depois disso). */
+    fun getMyIncidents(userId: String): List<IncidentDto> =
+        getIncidents(null, null, null, viewerId = userId, authorId = userId)
+
+    /** O relato está no ar (dentro da janela e não oculto)? Comentários só valem para esses. */
+    fun isVisible(incidentId: String, windowHours: Int = AppConfig.incidentWindowHours): Boolean =
+        DatabaseFactory.getConnection().use { conn ->
+            conn.prepareStatement(
+                "SELECT 1 FROM incidents WHERE id = ? AND NOT hidden AND created_at > now() - interval '$windowHours hours'"
+            ).use { st ->
+                st.setString(1, incidentId)
+                st.executeQuery().use { it.next() }
+            }
+        }
+
+    /** O autor avisa que "não está mais acontecendo". Devolve null se o relato não existe. */
+    fun closeOwnIncident(userId: String, incidentId: String): OwnCloseResult =
+        DatabaseFactory.getConnection().use { conn ->
+            val reporter = conn.prepareStatement("SELECT reporter_id FROM incidents WHERE id = ?").use { st ->
+                st.setString(1, incidentId)
+                st.executeQuery().use { rs -> if (rs.next()) rs.getString(1).orEmpty() else null }
+            }
+            when (reporter) {
+                null -> OwnCloseResult.NOT_FOUND
+                userId -> {
+                    conn.prepareStatement("UPDATE incidents SET status = ? WHERE id = ?").use { st ->
+                        st.setString(1, STATUS_CLOSED)
+                        st.setString(2, incidentId)
+                        st.executeUpdate()
+                    }
+                    OwnCloseResult.CLOSED
+                }
+                else -> OwnCloseResult.NOT_AUTHOR
+            }
+        }
 
     /** Situação de um relato que não voltou em [getIncidents]: existe mas passou da janela de exibição? */
     fun isExpired(incidentId: String, windowHours: Int = AppConfig.incidentWindowHours): Boolean =
@@ -293,8 +339,9 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
             incidentId = incidentId,
             authorName = author,
             content = req.content,
-            timeAgo = "Agora",
-            isOfficialAuthority = false
+            timeAgo = "Agora mesmo",
+            isOfficialAuthority = false,
+            createdAtEpochMs = now
         )
 
         DatabaseFactory.getConnection().use { conn ->
@@ -340,7 +387,8 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                             authorName = author,
                             content = rs.getString("content"),
                             timeAgo = timeAgoLabel(rs.getTimestamp("created_at").time),
-                            isOfficialAuthority = false
+                            isOfficialAuthority = false,
+                            createdAtEpochMs = rs.getTimestamp("created_at").time
                         )
                     )
                 }
@@ -479,6 +527,11 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
         }
     }
 }
+
+enum class OwnCloseResult { CLOSED, NOT_FOUND, NOT_AUTHOR }
+
+/** Status de quem publicou e avisou que "não está mais acontecendo". */
+const val STATUS_CLOSED = "ENCERRADO"
 
 /** "Agora mesmo", "há 5 min", "há 3 h", "há 2 dias" — calculado na hora da leitura. */
 internal fun timeAgoLabel(createdAtMs: Long, nowMs: Long = System.currentTimeMillis()): String {

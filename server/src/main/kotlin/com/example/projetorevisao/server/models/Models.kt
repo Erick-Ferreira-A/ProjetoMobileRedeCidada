@@ -92,7 +92,12 @@ data class IncidentDto(
     /** true quando quem pede é o autor (pode excluir). Não revela quem é o autor para os outros. */
     val viewerIsAuthor: Boolean = false,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val media: List<MediaDto> = emptyList()
+    val media: List<MediaDto> = emptyList(),
+    /** Hora da confirmação "Também vi" mais recente (linha do tempo do Detalhe). */
+    val lastConfirmedAtEpochMs: Long? = null,
+    /** Só em "Meus relatos" (`GET /me/incidents`): denúncias recebidas e se ficou oculto por elas. */
+    val reportsReceived: Int? = null,
+    val hiddenByReports: Boolean = false
 )
 
 /** Foto ou vídeo de um relato. `url` é relativa ao servidor (ex.: /api/v1/media/{id}). */
@@ -129,7 +134,8 @@ data class CommentDto(
     val authorName: String,
     val content: String,
     val timeAgo: String,
-    val isOfficialAuthority: Boolean = false
+    val isOfficialAuthority: Boolean = false,
+    val createdAtEpochMs: Long = 0
 )
 
 @Serializable

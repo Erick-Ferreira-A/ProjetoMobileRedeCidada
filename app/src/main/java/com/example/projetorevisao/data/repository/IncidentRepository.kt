@@ -14,7 +14,13 @@ import kotlinx.coroutines.flow.Flow
 enum class SubmitOutcome { SENT, SAVED_LOCALLY_LOGIN_REQUIRED, SAVED_LOCALLY_OFFLINE, SAVED_LOCALLY_REJECTED }
 
 /** Resultado do envio + quantos anexos falharam (e o motivo do primeiro). */
-data class SubmitResult(val outcome: SubmitOutcome, val failedAttachments: Int = 0, val attachmentError: String? = null)
+data class SubmitResult(
+    val outcome: SubmitOutcome,
+    val failedAttachments: Int = 0,
+    val attachmentError: String? = null,
+    /** Id do relato no servidor (para "Desfazer" logo depois de publicar). */
+    val incidentId: String? = null
+)
 
 /** Coordena o banco local (Room) e o backend. */
 class IncidentRepository(private val dao: IncidentDao, private val context: Context? = null) {
@@ -89,7 +95,7 @@ class IncidentRepository(private val dao: IncidentDao, private val context: Cont
         dao.deleteById(incident.id)
         dao.upsert(created)
 
-        val ctx = context ?: return SubmitResult(SubmitOutcome.SENT, attachments.size)
+        val ctx = context ?: return SubmitResult(SubmitOutcome.SENT, attachments.size, incidentId = created.id)
         val mediaLines = mutableListOf<String>()
         var failed = 0
         var firstError: String? = null
@@ -112,7 +118,7 @@ class IncidentRepository(private val dao: IncidentDao, private val context: Cont
         }
         if (mediaLines.isNotEmpty()) dao.upsert(created.copy(media = mediaLines.joinToString("\n")))
         failed += (attachments.size - MediaAttachment.MAX_ATTACHMENTS).coerceAtLeast(0)
-        return SubmitResult(SubmitOutcome.SENT, failed, firstError)
+        return SubmitResult(SubmitOutcome.SENT, failed, firstError, incidentId = created.id)
     }
 
     suspend fun syncWithServer(neighborhood: String? = null): Boolean {
@@ -131,6 +137,13 @@ class IncidentRepository(private val dao: IncidentDao, private val context: Cont
         if (result is ApiResult.Success && total != null && confirmed != null) {
             dao.upsert(incident.copy(confirmations = total, userConfirmed = confirmed))
         }
+        return result
+    }
+
+    /** O autor marca "não está mais acontecendo"; a cópia local acompanha. */
+    suspend fun closeOwn(incident: IncidentEntity): ApiResult {
+        val result = CitizenBackendApiService.closeIncident(incident.id)
+        if (result is ApiResult.Success) dao.upsert(incident.copy(status = "ENCERRADO"))
         return result
     }
 

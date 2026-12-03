@@ -116,4 +116,79 @@ object CitizenBackendApiService {
 
     suspend fun blockAuthor(incidentId: String): ApiResult =
         BackendHttp.post("/incidents/$incidentId/block-author", authenticated = true)
+
+    /** Comentários do relato, do mais antigo ao mais novo. null = falhou (veja a mensagem em [ApiResult.Failure]). */
+    suspend fun fetchComments(incidentId: String): Pair<ApiResult, List<IncidentComment>> {
+        val result = BackendHttp.get("/incidents/$incidentId/comments")
+        val array = (result as? ApiResult.Success)?.root?.optJSONArray("data") ?: return result to emptyList()
+        return result to (0 until array.length()).mapNotNull { array.optJSONObject(it)?.toComment() }
+    }
+
+    suspend fun postComment(incidentId: String, content: String, isAnonymous: Boolean): Pair<ApiResult, IncidentComment?> {
+        val result = BackendHttp.post(
+            "/incidents/$incidentId/comments",
+            JSONObject().put("content", content).put("isAnonymous", isAnonymous),
+            authenticated = true
+        )
+        return result to (result as? ApiResult.Success)?.data?.toComment()
+    }
+
+    /** Linha do tempo do Detalhe: situação atual e a confirmação mais recente. */
+    suspend fun fetchTimeline(incidentId: String): Pair<ApiResult, IncidentTimeline?> {
+        val result = BackendHttp.get("/incidents/$incidentId", authenticated = SessionManager.current != null)
+        val data = (result as? ApiResult.Success)?.data ?: return result to null
+        return result to IncidentTimeline(
+            status = data.optString("status", "REPORTADO"),
+            confirmations = data.optInt("confirmations", 0),
+            commentsCount = data.optInt("commentsCount", 0),
+            lastConfirmedAtEpochMs = data.optLong("lastConfirmedAtEpochMs", 0L).takeIf { it > 0 }
+        )
+    }
+
+    /** O autor avisa que "não está mais acontecendo". */
+    suspend fun closeIncident(incidentId: String): ApiResult =
+        BackendHttp.post("/incidents/$incidentId/close", authenticated = true)
+
+    /** "Meus relatos": só os da pessoa, nas últimas 24 h, com as denúncias recebidas. */
+    suspend fun fetchMyIncidents(): Pair<ApiResult, List<MyIncident>> {
+        val result = BackendHttp.get("/me/incidents", authenticated = true)
+        val array = (result as? ApiResult.Success)?.root?.optJSONArray("data") ?: return result to emptyList()
+        return result to (0 until array.length()).mapNotNull { i ->
+            array.optJSONObject(i)?.let { json ->
+                MyIncident(
+                    incident = json.toIncidentEntity(userConfirmed = false).copy(isOwn = true),
+                    reportsReceived = json.optInt("reportsReceived", 0),
+                    hiddenByReports = json.optBoolean("hiddenByReports", false)
+                )
+            }
+        }
+    }
+
+    private fun JSONObject.toComment() = IncidentComment(
+        id = optString("id"),
+        authorName = optString("authorName", "Cidadão Anônimo"),
+        content = optString("content"),
+        createdAtEpochMs = optLong("createdAtEpochMs", 0L)
+    )
 }
+
+/** Comentário de um relato. O nome já vem como "Cidadão Anônimo" quando a pessoa escolheu o anonimato. */
+data class IncidentComment(
+    val id: String,
+    val authorName: String,
+    val content: String,
+    val createdAtEpochMs: Long
+)
+
+data class IncidentTimeline(
+    val status: String,
+    val confirmations: Int,
+    val commentsCount: Int,
+    val lastConfirmedAtEpochMs: Long?
+)
+
+data class MyIncident(
+    val incident: com.example.projetorevisao.data.local.IncidentEntity,
+    val reportsReceived: Int,
+    val hiddenByReports: Boolean
+)
