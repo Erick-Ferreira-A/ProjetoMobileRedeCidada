@@ -121,13 +121,30 @@ class ModerationRepository(private val mediaRepository: MediaRepository = MediaR
         return if (removeIncident(incidentId)) OwnDeleteResult.DELETED else OwnDeleteResult.NOT_FOUND
     }
 
-    /** A moderação decidiu manter: o relato volta a aparecer e novas denúncias não o escondem mais sozinhas. */
+    /**
+     * A moderação deu razão às denúncias e apaga o relato: o autor perde 60 pontos e cada pessoa
+     * que denunciou ganha 10 (antes de apagar, porque as denúncias somem junto).
+     */
+    fun removeByModeration(incidentId: String): Boolean {
+        DatabaseFactory.getConnection().use { conn ->
+            if (reporterOf(conn, incidentId) == null) return false
+            TrustScoreService.onRemovedByModeration(conn, incidentId)
+        }
+        return removeIncident(incidentId)
+    }
+
+    /**
+     * A moderação decidiu manter: o relato volta a aparecer, novas denúncias não o escondem mais sozinhas
+     * e quem denunciou perde 10 pontos (denúncia improcedente).
+     */
     fun keepIncident(incidentId: String): Boolean {
         DatabaseFactory.getConnection().use { conn ->
-            conn.prepareStatement("UPDATE incidents SET hidden = FALSE, reviewed = TRUE WHERE id = ?").use { st ->
+            val updated = conn.prepareStatement("UPDATE incidents SET hidden = FALSE, reviewed = TRUE WHERE id = ?").use { st ->
                 st.setString(1, incidentId)
-                return st.executeUpdate() > 0
+                st.executeUpdate() > 0
             }
+            if (updated) TrustScoreService.onKeptByModeration(conn, incidentId)
+            return updated
         }
     }
 

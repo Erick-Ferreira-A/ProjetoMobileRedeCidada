@@ -99,6 +99,8 @@ Não se aplica a nenhum.
 | Atividade no app → **Outros conteúdos gerados pelo usuário** (texto dos relatos) | Opcional | Funcionalidade do app |
 | Atividade no app → **Outras ações** (confirmar, denunciar, bloquear) | Opcional | Funcionalidade do app, Segurança/prevenção de fraude |
 
+O **score de confiabilidade** (Etapa 4) é calculado no servidor a partir dessas mesmas ações (confirmações recebidas e decisões da moderação). Não é um tipo novo no formulário: entra em "Outras ações", com a finalidade **Segurança/prevenção de fraude** já marcada. Não guarda quem confirmou (só um hash) e é apagado com a conta.
+
 Não marcar: dados financeiros, saúde, mensagens, áudio, arquivos, agenda, apps instalados, histórico de navegação, IDs de dispositivo ou publicidade, diagnóstico (o app não tem analytics nem relatório de falhas próprio).
 
 ### Permissões

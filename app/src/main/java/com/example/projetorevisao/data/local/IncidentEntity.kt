@@ -36,5 +36,7 @@ data class IncidentEntity(
     /** true = cópia de um relato do servidor; false = criado aqui e ainda não enviado. */
     @ColumnInfo(defaultValue = "0") val fromServer: Boolean = false,
     /** true = relato desta pessoa (pode excluir). Vem do servidor (`viewerIsAuthor`) ou foi criado aqui. */
-    @ColumnInfo(defaultValue = "0") val isOwn: Boolean = false
+    @ColumnInfo(defaultValue = "0") val isOwn: Boolean = false,
+    /** Faixa do score de quem relatou (EM_REVISAO, NOVO, CONFIAVEL, REFERENCIA). Null = desconhecida. */
+    val reporterTrustLevel: String? = null
 )

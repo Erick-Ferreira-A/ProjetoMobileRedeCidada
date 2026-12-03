@@ -4,6 +4,7 @@ import com.example.projetorevisao.server.models.*
 import com.example.projetorevisao.server.repository.CommunityActionResult
 import com.example.projetorevisao.server.repository.MediaRepository
 import com.example.projetorevisao.server.repository.ModerationRepository
+import com.example.projetorevisao.server.repository.TrustScoreService
 import com.example.projetorevisao.server.repository.OwnCloseResult
 import com.example.projetorevisao.server.repository.OwnDeleteResult
 import com.example.projetorevisao.server.config.AppConfig
@@ -71,6 +72,12 @@ fun Route.incidentRoutes(
     authenticate(JwtConfig.AUTH_NAME) {
         get("/api/v1/me/incidents") {
             call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = repository.getMyIncidents(call.userId())))
+        }
+        // Score de confiabilidade: número, faixa e os últimos eventos ("por que mudou").
+        get("/api/v1/me/trust") {
+            val summary = TrustScoreService.summary(call.userId())
+            if (summary != null) call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = summary))
+            else call.respondError(HttpStatusCode.NotFound, "Usuário não encontrado.")
         }
     }
 

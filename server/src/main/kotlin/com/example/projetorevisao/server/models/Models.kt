@@ -64,6 +64,14 @@ data class UpdateProfileRequest(
     val geofenceRadiusKm: Float? = null
 )
 
+// --- Score de confiabilidade ---
+/** Um acontecimento que mudou o score ("por que mudou"). O texto fica no app. */
+@Serializable
+data class TrustEventDto(val type: String, val points: Int, val createdAtEpochMs: Long)
+
+@Serializable
+data class TrustSummaryDto(val score: Int, val level: String, val events: List<TrustEventDto>)
+
 // --- Incident DTOs ---
 @Serializable
 data class IncidentDto(
@@ -97,7 +105,9 @@ data class IncidentDto(
     val lastConfirmedAtEpochMs: Long? = null,
     /** Só em "Meus relatos" (`GET /me/incidents`): denúncias recebidas e se ficou oculto por elas. */
     val reportsReceived: Int? = null,
-    val hiddenByReports: Boolean = false
+    val hiddenByReports: Boolean = false,
+    /** Faixa do score de quem relatou (EM_REVISAO, NOVO, CONFIAVEL, REFERENCIA); só a faixa, nunca o número. */
+    val reporterTrustLevel: String? = null
 )
 
 /** Foto ou vídeo de um relato. `url` é relativa ao servidor (ex.: /api/v1/media/{id}). */

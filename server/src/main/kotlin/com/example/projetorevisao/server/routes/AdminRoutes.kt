@@ -25,8 +25,8 @@ fun Route.adminRoutes(moderationRepository: ModerationRepository) {
         }
         post("/incidents/{id}/remove") {
             if (!call.isAdmin()) return@post call.respondError(HttpStatusCode.NotFound, "Não encontrado.")
-            if (moderationRepository.removeIncident(call.parameters["id"]!!)) {
-                call.respond(HttpStatusCode.OK, ApiResponse<Unit>(success = true, message = "Relato apagado."))
+            if (moderationRepository.removeByModeration(call.parameters["id"]!!)) {
+                call.respond(HttpStatusCode.OK, ApiResponse<Unit>(success = true, message = "Relato apagado. Denúncias procedentes."))
             } else {
                 call.respondError(HttpStatusCode.NotFound, "Relato não encontrado.")
             }
@@ -34,7 +34,7 @@ fun Route.adminRoutes(moderationRepository: ModerationRepository) {
         post("/incidents/{id}/keep") {
             if (!call.isAdmin()) return@post call.respondError(HttpStatusCode.NotFound, "Não encontrado.")
             if (moderationRepository.keepIncident(call.parameters["id"]!!)) {
-                call.respond(HttpStatusCode.OK, ApiResponse<Unit>(success = true, message = "Relato mantido e visível de novo."))
+                call.respond(HttpStatusCode.OK, ApiResponse<Unit>(success = true, message = "Relato mantido e visível de novo. Denúncias improcedentes."))
             } else {
                 call.respondError(HttpStatusCode.NotFound, "Relato não encontrado.")
             }

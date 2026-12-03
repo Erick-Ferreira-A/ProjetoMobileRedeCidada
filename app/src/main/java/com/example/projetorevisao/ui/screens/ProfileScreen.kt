@@ -1,5 +1,8 @@
 package com.example.projetorevisao.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import com.example.projetorevisao.ui.viewmodel.timeAgoLabel
+import com.example.projetorevisao.data.remote.TrustSummary
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
@@ -75,14 +78,15 @@ import com.example.projetorevisao.ui.viewmodel.rememberCitizenViewModel
 /** Faixas do score de confiabilidade (0 a 1000). */
 internal data class TrustLevel(val label: String, val tone: RcTone, val explanation: String)
 
-/** Liga o card de confiabilidade quando o cálculo real existir (Etapa 4). */
-private const val SHOW_TRUST_SCORE = false
-
+/**
+ * Faixas do LEVANTAMENTO_V2 §A5 (as mesmas do servidor, `TrustScoreService.levelOf`).
+ * As explicações dizem só o que o app faz de verdade com o score.
+ */
 internal fun trustLevelOf(score: Int): TrustLevel = when {
-    score >= 900 -> TrustLevel("Muito confiável", RcTone.SAFE, "Seus relatos aparecem primeiro para a vizinhança.")
-    score >= 750 -> TrustLevel("Confiável", RcTone.SAFE, "Seus relatos aparecem normalmente.")
-    score >= 500 -> TrustLevel("Em construção", RcTone.WARNING, "Relatos confirmados por outras pessoas aumentam seu score.")
-    else -> TrustLevel("Em revisão", RcTone.CRITICAL, "Seus relatos passam por revisão antes de aparecer para todos.")
+    score >= 850 -> TrustLevel("Referência", RcTone.SAFE, "Seus relatos ganham mais peso na ordem do Início e dos Vídeos.")
+    score >= 600 -> TrustLevel("Confiável", RcTone.SAFE, "Seus relatos ganham um pouco mais de peso na ordem do Início e dos Vídeos.")
+    score >= 300 -> TrustLevel("Novo", RcTone.INFO, "Relatos que outras pessoas confirmam aumentam seu score.")
+    else -> TrustLevel("Em revisão", RcTone.WARNING, "Seus relatos pesam menos na ordem e não viram alerta vermelho no resumo do Início.")
 }
 
 /**
@@ -146,11 +150,16 @@ fun CitizenProfileScreen(
             }
         }
 
-        // 2. Confiabilidade (estilo nota do Uber): o número, a faixa e como funciona.
-        // INTEGRAR (Etapa 4 do plano): o card volta quando o score for calculado de verdade (trust_events).
-        // Até lá não aparece nada sobre nota: regra de 03/12/2026, nada "Em breve" no build da loja.
-        if (SHOW_TRUST_SCORE) item(key = "trust") {
-            TrustScoreCard(score = session?.trustScore, loggedIn = loggedIn, onRequestLogin = onRequestLogin)
+        // 2. Confiabilidade: número, faixa, por que mudou e como funciona (calculado no servidor).
+        item(key = "trust") {
+            LaunchedEffect(loggedIn) { viewModel.loadTrust() }
+            TrustScoreCard(
+                summary = viewModel.trustSummary,
+                error = viewModel.trustError,
+                loggedIn = loggedIn,
+                onRequestLogin = onRequestLogin,
+                onRetry = viewModel::loadTrust
+            )
         }
 
         // 3. Atalhos.
@@ -268,7 +277,13 @@ internal fun Avatar(name: String, avatarPath: String?, size: Int) {
 }
 
 @Composable
-private fun TrustScoreCard(score: Int?, loggedIn: Boolean, onRequestLogin: () -> Unit) {
+private fun TrustScoreCard(
+    summary: TrustSummary?,
+    error: String?,
+    loggedIn: Boolean,
+    onRequestLogin: () -> Unit,
+    onRetry: () -> Unit
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -277,61 +292,91 @@ private fun TrustScoreCard(score: Int?, loggedIn: Boolean, onRequestLogin: () ->
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(RcSpacing.md), verticalArrangement = Arrangement.spacedBy(RcSpacing.xs)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Sua confiabilidade",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f).semantics { heading() }
-                )
-                RcSourceBadge(RcSource.ComingSoon)
+            Text(
+                "Sua confiabilidade",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() }
+            )
+            when {
+                !loggedIn -> {
+                    Text(
+                        "Entre para acompanhar como a comunidade confirma os relatos que você publica.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    RcSecondaryButton("Entrar", onClick = onRequestLogin)
+                    return@Column
+                }
+                summary == null && error != null -> {
+                    Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    RcSecondaryButton("Tentar de novo", onClick = onRetry)
+                    return@Column
+                }
+                summary == null -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    return@Column
+                }
             }
-            if (!loggedIn) {
+            val score = summary!!.score
+            val level = trustLevelOf(score)
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                Text("$score", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(" de 1000", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                Spacer(Modifier.weight(1f))
+                Surface(shape = CircleShape, color = level.tone.container, contentColor = level.tone.color) {
+                    Text(level.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+            }
+            LinearProgressIndicator(
+                progress = { (score / 1000f).coerceIn(0f, 1f) },
+                color = level.tone.color,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
+            )
+            Text(level.explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            // Por que mudou: os últimos acontecimentos, com os pontos.
+            Text(
+                "Por que mudou",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = RcSpacing.xs).semantics { heading() }
+            )
+            if (summary.events.isEmpty()) {
                 Text(
-                    "Entre para acompanhar como a comunidade confirma os relatos que você publica.",
+                    "Nada ainda. Toda conta começa em 500. Quando outras pessoas confirmarem um relato seu, aparece aqui.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                RcSecondaryButton("Entrar", onClick = onRequestLogin)
-                return@Column
-            }
-            // INTEGRAR: cálculo real por eventos (trust_events) entra na próxima etapa do servidor.
-            // Contas novas no Postgres começam com 0; não mostrar nota numérica nem "Em revisão"
-            // enquanto o cálculo não existir de verdade (checklist Play Store + H1/H2).
-            val hasCalculatedScore = score != null && score > 0 && score != 940
-            if (hasCalculatedScore) {
-                val level = trustLevelOf(score)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("$score", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text(" / 1000", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                    Spacer(Modifier.weight(1f))
-                    Surface(shape = CircleShape, color = level.tone.container, contentColor = level.tone.color) {
-                        Text(level.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            } else {
+                summary.events.take(5).forEach { event ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(event.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(timeAgoLabel(event.createdAtEpochMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            if (event.points > 0) "+${event.points}" else "${event.points}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (event.points >= 0) RcTone.SAFE.color else RcTone.WARNING.color
+                        )
                     }
                 }
-                LinearProgressIndicator(
-                    progress = { (score / 1000f).coerceIn(0f, 1f) },
-                    color = level.tone.color,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
-                )
-                Text(level.explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Text(
-                    "Seus relatos aparecem normalmente para a vizinhança. A pontuação automática baseada nas confirmações da comunidade está em desenvolvimento.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
             }
-            TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Ocultar como vai funcionar" else "Como vai funcionar", style = MaterialTheme.typography.labelLarge)
+
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (expanded) "Ocultar como funciona" else "Como funciona", style = MaterialTheme.typography.labelLarge)
             }
             AnimatedVisibility(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        "Vai subir quando outras pessoas confirmarem o que você relatou (\"Também vi\").",
-                        "Vai considerar o histórico de relatos confirmados pela comunidade.",
-                        "Relatos denunciados e removidos pela moderação reduzem a confiabilidade."
+                        "Toda conta começa em 500, numa escala de 0 a 1000. O cálculo é feito pelo servidor, com regras fixas.",
+                        "+5 quando outra pessoa marca \"Também vi\" num relato seu (até 10 pessoas por relato).",
+                        "+15 quando um relato seu chega a 3 confirmações.",
+                        "−60 quando a moderação remove um relato seu que foi denunciado.",
+                        "+10 quando a moderação dá razão a uma denúncia sua; −10 quando não dá.",
+                        "Faixas: Em revisão (até 299), Novo (300 a 599), Confiável (600 a 849), Referência (850 ou mais)."
                     ).forEach { line ->
                         Row {
                             Text("•  ", color = MaterialTheme.colorScheme.onSurfaceVariant)
