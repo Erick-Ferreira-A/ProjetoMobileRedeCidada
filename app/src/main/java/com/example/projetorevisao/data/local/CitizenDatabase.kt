@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [IncidentEntity::class], version = 3, exportSchema = false)
+@Database(entities = [IncidentEntity::class], version = 4, exportSchema = false)
 abstract class CitizenDatabase : RoomDatabase() {
     abstract fun incidentDao(): IncidentDao
 
@@ -19,6 +19,14 @@ abstract class CitizenDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE incidents ADD COLUMN fromServer INTEGER NOT NULL DEFAULT 0")
                 // Ids do servidor têm 8 caracteres depois de "inc-"; os criados no aparelho usam a hora (13 dígitos).
                 db.execSQL("UPDATE incidents SET fromServer = 1 WHERE length(id) = 12")
+            }
+        }
+
+        /** v4: marca os relatos da própria pessoa (para "Excluir meu relato"). */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE incidents ADD COLUMN isOwn INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE incidents SET isOwn = 1 WHERE fromServer = 0")
             }
         }
 
@@ -35,7 +43,7 @@ abstract class CitizenDatabase : RoomDatabase() {
                 context.applicationContext,
                 CitizenDatabase::class.java,
                 "rede_cidada.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }

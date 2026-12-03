@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,6 +62,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.projetorevisao.ui.components.CitizenIcons
 import com.example.projetorevisao.ui.components.RemoteFullImage
 import com.example.projetorevisao.ui.designsystem.RcAccentButton
+import com.example.projetorevisao.ui.designsystem.RcSecondaryButton
 import com.example.projetorevisao.ui.home.streetOf
 import com.example.projetorevisao.ui.theme.DarkToneOnBlack
 import com.example.projetorevisao.ui.viewmodel.CitizenViewModel
@@ -87,6 +89,7 @@ fun CitizenReelsScreen(
     viewModel: CitizenViewModel = rememberCitizenViewModel(),
     onOpenReportSheet: () -> Unit,
     onOpenIncident: (IncidentAlert) -> Unit = {},
+    onOpenOnMap: (IncidentAlert) -> Unit = onOpenIncident,
     onSosClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -95,92 +98,99 @@ fun CitizenReelsScreen(
         .sortedByDescending { it.createdAtEpochMs }
         .flatMap { incident -> incident.media.mapIndexed { i, m -> ReelItem(incident, m, i, incident.media.size) } }
     var muted by rememberSaveable { mutableStateOf(true) }
+    val selectedIncident = viewModel.selectedIncidentForDetail
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        if (items.isEmpty()) {
-            ReelsEmpty(onOpenReportSheet)
-        } else {
-            val pager = rememberPagerState { items.size + 1 } // +1: página de fim do feed
-            VerticalPager(
-                state = pager,
-                beyondViewportPageCount = 1,
-                key = { page -> if (page < items.size) items[page].key else "fim" },
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                if (page >= items.size) {
-                    ReelsEnd(onOpenReportSheet)
-                } else {
-                    val item = items[page]
-                    ReelPage(
-                        item = item,
-                        active = pager.currentPage == page,
-                        muted = muted,
-                        onConfirm = { viewModel.confirmIncident(item.incident.id) },
-                        onShare = { context.shareReel(item.incident) },
-                        onOpen = { onOpenIncident(item.incident) }
-                    )
+        when {
+            items.isEmpty() && viewModel.isRefreshingApis -> ReelsLoading()
+            items.isEmpty() && viewModel.incidentsSyncFailed -> ReelsNetworkError(onRetry = viewModel::refreshPublicApis)
+            items.isEmpty() -> ReelsEmpty(onOpenReportSheet)
+            else -> {
+                val pager = rememberPagerState { items.size + 1 } // +1: página de fim do feed
+                VerticalPager(
+                    state = pager,
+                    beyondViewportPageCount = 1,
+                    key = { page -> if (page < items.size) items[page].key else "fim" },
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    if (page >= items.size) {
+                        ReelsEnd(onOpenReportSheet)
+                    } else {
+                        val item = items[page]
+                        ReelPage(
+                            item = item,
+                            active = pager.currentPage == page && selectedIncident == null,
+                            muted = muted,
+                            onToggleSound = { muted = !muted },
+                            onConfirm = { viewModel.confirmIncident(item.incident.id) },
+                            onShare = { context.shareReel(item.incident) },
+                            onOpenMap = { onOpenOnMap(item.incident) },
+                            onOpenDetails = { onOpenIncident(item.incident) }
+                        )
+                    }
                 }
             }
-
-            val current = items.getOrNull(pager.currentPage)
-            ReelsTopBar(
-                showSound = current?.media?.isVideo == true,
-                muted = muted,
-                onToggleSound = { muted = !muted },
-                onSosClick = onSosClick
-            )
         }
+
+        // Topo sempre acessível com SOS isolado à direita (sem controle de som colado ao lado — H5).
+        ReelsTopBar(onSosClick = onSosClick)
+    }
+
+    if (selectedIncident != null) {
+        IncidentDetailBottomSheet(
+            incident = selectedIncident,
+            onDismiss = { viewModel.openIncidentDetail(null) },
+            onConfirm = { viewModel.confirmIncident(selectedIncident.id) },
+            onShare = { context.shareReel(selectedIncident) },
+            actionMessage = viewModel.incidentActionMessage,
+            onReport = { reason, details, done -> viewModel.reportIncident(selectedIncident.id, reason, details, done) },
+            onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) },
+            onDeleteOwn = { viewModel.deleteOwnIncident(selectedIncident.id) }
+        )
     }
 }
 
 @Composable
-private fun ReelsTopBar(showSound: Boolean, muted: Boolean, onToggleSound: () -> Unit, onSosClick: () -> Unit) {
+private fun ReelsTopBar(onSosClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         Column(Modifier.weight(1f)) {
             Text("Vídeos", style = MaterialTheme.typography.titleLarge, color = OnMedia)
-            Text("Perto de você", style = MaterialTheme.typography.bodySmall, color = OnMediaMuted)
-        }
-        if (showSound) {
-            GlassPill(
-                text = if (muted) "Sem som" else "Com som",
-                description = if (muted) "Ativar som" else "Desativar som",
-                onClick = onToggleSound
-            )
+            Text("Relatos da comunidade · últimas 24 h", style = MaterialTheme.typography.bodySmall, color = OnMediaMuted)
         }
         GlassPill(text = "SOS", description = "Emergência, abrir tela de SOS", icon = CitizenIcons.Shield, onClick = onSosClick)
     }
 }
 
-/** Botão translúcido sobre a mídia (legível sobre qualquer imagem). */
+/** Botão translúcido sobre a mídia (alvo mínimo 48 dp, legível sobre qualquer imagem). */
 @Composable
 private fun GlassPill(text: String, description: String, onClick: () -> Unit, icon: ImageVector? = null) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.Black.copy(alpha = 0.45f),
+        color = Color.Black.copy(alpha = 0.55f),
         contentColor = OnMedia,
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
             .semantics { contentDescription = description }
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Text(text, style = MaterialTheme.typography.labelMedium)
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -190,9 +200,11 @@ private fun ReelPage(
     item: ReelItem,
     active: Boolean,
     muted: Boolean,
+    onToggleSound: () -> Unit,
     onConfirm: () -> Unit,
     onShare: () -> Unit,
-    onOpen: () -> Unit
+    onOpenMap: () -> Unit,
+    onOpenDetails: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     var paused by remember(item.key) { mutableStateOf(false) }
@@ -276,14 +288,23 @@ private fun ReelPage(
             }
         }
 
-        // Trilho de ações à direita.
+        // Trilho de ações à direita (áudio movido para cá para manter SOS isolado no topo — H5).
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 10.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (item.media.isVideo) {
+                RailAction(
+                    icon = if (muted) CitizenIcons.VolumeOff else CitizenIcons.VolumeUp,
+                    label = if (muted) "Mudo" else "Som",
+                    description = if (muted) "Ativar som do vídeo" else "Silenciar vídeo",
+                    highlighted = !muted,
+                    onClick = onToggleSound
+                )
+            }
             RailAction(
                 icon = CitizenIcons.VerifiedCheck,
                 label = if (item.incident.confirmations > 0) item.incident.confirmations.toString() else "Vi",
@@ -291,9 +312,9 @@ private fun ReelPage(
                 highlighted = item.incident.userConfirmed,
                 onClick = onConfirm
             )
-            RailAction(CitizenIcons.LocationPin, "Mapa", "Ver no mapa", onClick = onOpen)
-            RailAction(CitizenIcons.Share, "Enviar", "Compartilhar", onClick = onShare)
-            RailAction(CitizenIcons.Comment, "Mais", "Detalhes, denunciar ou bloquear", onClick = onOpen)
+            RailAction(CitizenIcons.LocationPin, "Mapa", "Ver relato no mapa", onClick = onOpenMap)
+            RailAction(CitizenIcons.Share, "Enviar", "Compartilhar relato", onClick = onShare)
+            RailAction(CitizenIcons.MoreHoriz, "Mais", "Detalhes, denunciar ou bloquear", onClick = onOpenDetails)
         }
 
         // Informações embaixo.
@@ -325,7 +346,7 @@ private fun ReelPage(
                 color = OnMedia,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(onClickLabel = "Abrir relato", onClick = onOpen)
+                modifier = Modifier.clickable(onClickLabel = "Abrir relato", onClick = onOpenDetails)
             )
             if (item.incident.description.isNotBlank()) {
                 Text(
@@ -387,22 +408,36 @@ private fun RailAction(
  */
 @Composable
 private fun ReelVideo(url: String, playing: Boolean, muted: Boolean) {
-    var player by remember(url) { mutableStateOf<MediaPlayer?>(null) }
-    var loading by remember(url) { mutableStateOf(true) }
-    var failed by remember(url) { mutableStateOf(false) }
+    var retryKey by remember(url) { mutableIntStateOf(0) }
+    var player by remember(url, retryKey) { mutableStateOf<MediaPlayer?>(null) }
+    var loading by remember(url, retryKey) { mutableStateOf(true) }
+    var failed by remember(url, retryKey) { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Baixa para o cache e toca o arquivo local (o servidor ainda não aceita Range; ver VideoCache).
-    val localFile by androidx.compose.runtime.produceState<java.io.File?>(null, url) {
-        value = com.example.projetorevisao.data.media.VideoCache.get(context, url)
-        if (value == null) failed = true
+    // Baixa para o cache e toca o arquivo local (migração para Media3 ExoPlayer entra na Fase 3).
+    val localFile by androidx.compose.runtime.produceState<java.io.File?>(null, url, retryKey) {
+        failed = false
+        loading = true
+        val file = com.example.projetorevisao.data.media.VideoCache.get(context, url)
+        value = file
+        if (file == null) failed = true
     }
     if (failed) {
-        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Text(
                 "Não foi possível carregar este vídeo. Verifique a internet e tente de novo.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnMedia,
                 textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(16.dp))
+            GlassPill(
+                text = "Tentar de novo",
+                description = "Tentar carregar o vídeo novamente",
+                onClick = { retryKey++ }
             )
         }
         return
@@ -415,32 +450,69 @@ private fun ReelVideo(url: String, playing: Boolean, muted: Boolean) {
         return
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                VideoView(ctx).apply {
-                    setOnPreparedListener { mp ->
-                        mp.isLooping = true
-                        player = mp
-                        loading = false
+        androidx.compose.runtime.key(retryKey) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = true
+                            player = mp
+                            loading = false
+                        }
+                        // Sem o diálogo do sistema: mostra a mensagem do app com botão de retry.
+                        setOnErrorListener { _, _, _ -> failed = true; true }
+                        setVideoPath(file.absolutePath)
                     }
-                    // Sem o diálogo do sistema: mostra a mensagem do app.
-                    setOnErrorListener { _, _, _ -> failed = true; true }
-                    setVideoPath(file.absolutePath)
-                }
-            },
-            update = { view ->
-                val volume = if (muted) 0f else 1f
-                runCatching { player?.setVolume(volume, volume) }
-                if (playing && !loading) {
-                    if (!view.isPlaying) view.start()
-                } else if (view.isPlaying) {
-                    view.pause()
-                }
-            },
-            onRelease = { it.stopPlayback() }
-        )
+                },
+                update = { view ->
+                    val volume = if (muted) 0f else 1f
+                    runCatching { player?.setVolume(volume, volume) }
+                    if (playing && !loading) {
+                        if (!view.isPlaying) view.start()
+                    } else if (view.isPlaying) {
+                        view.pause()
+                    }
+                },
+                onRelease = { it.stopPlayback() }
+            )
+        }
         if (loading) CircularProgressIndicator(color = OnMedia, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+    }
+}
+
+@Composable
+private fun ReelsLoading() {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        CircularProgressIndicator(color = OnMedia, strokeWidth = 2.5.dp, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("Carregando fotos e vídeos…", style = MaterialTheme.typography.bodyMedium, color = OnMediaMuted)
+    }
+}
+
+@Composable
+private fun ReelsNetworkError(onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(CitizenIcons.WarningTriangle, contentDescription = null, tint = OnMedia, modifier = Modifier.size(44.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("Não foi possível carregar os vídeos agora.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Confira sua conexão com a internet e tente novamente.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = OnMediaMuted,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        RcAccentButton("Tentar de novo", onClick = onRetry)
     }
 }
 
@@ -458,7 +530,7 @@ private fun ReelsEnd(onOpenReportSheet: () -> Unit) {
         Text("Você viu tudo perto de você.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Quando alguém publicar uma foto ou vídeo por aqui, aparece neste feed.",
+            "Aqui ficam só as fotos e vídeos das últimas 24 h. Quando alguém publicar algo novo, aparece neste feed.",
             style = MaterialTheme.typography.bodyMedium,
             color = OnMediaMuted,
             textAlign = TextAlign.Center
@@ -479,7 +551,7 @@ private fun ReelsEmpty(onOpenReportSheet: () -> Unit) {
     ) {
         Icon(CitizenIcons.Reels, contentDescription = null, tint = OnMedia, modifier = Modifier.size(48.dp))
         Spacer(Modifier.height(16.dp))
-        Text("Ainda não há fotos ou vídeos perto de você.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
+        Text("Nenhuma foto ou vídeo nas últimas 24 h.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
             "Relatos com foto ou vídeo aparecem aqui, um por vez, em tela cheia.",

@@ -46,6 +46,10 @@ fun rememberUserLocationSync(viewModel: CitizenViewModel): () -> Unit {
         {
             if (context.hasLocationPermission()) {
                 scope.launch {
+                    // Início em ≤ 1 s: centraliza já na última posição conhecida; a leitura nova refina depois.
+                    provider.lastKnownLocation()?.let { quick ->
+                        viewModel.updateUserLocation(quick.latitude, quick.longitude, null)
+                    }
                     // Logo após liberar a permissão o GPS pode ainda não ter sinal: tenta mais algumas vezes.
                     var location = withTimeoutOrNull(10_000) { provider.currentLocation() }
                     var attempts = 0

@@ -102,7 +102,7 @@ private fun OnboardingPager(onDone: () -> Unit) {
         ),
         OnboardingPage(
             headline = "Avise sem se expor.",
-            body = "Anônimo por padrão. Cada relato ganha um score de confiabilidade.",
+            body = "Anônimo por padrão. Outros moradores confirmam o que viram com \"Também vi\".",
             preview = { PreviewAnonymous() }
         ),
         OnboardingPage(
@@ -234,11 +234,16 @@ private fun BrandHeader() {
 @Composable
 private fun PreviewWhatsHappening() {
     Column(verticalArrangement = Arrangement.spacedBy(RcSpacing.xs), modifier = Modifier.fillMaxWidth()) {
-        FeatureRow(CitizenIcons.FloodWater, RcTone.WARNING, "Risco de alagamento na sua região", "Avisos de chuva forte")
-        FeatureRow(CitizenIcons.CarIncident, RcTone.CRITICAL, "Acidente trava a Estrada de Itapecerica", "Relato de morador · há 5 min")
-        // Pedido do Erick (24/11/2026). Guia §2.1: mostrar relatos perto da pessoa, nunca "bairro perigoso".
-        FeatureRow(CitizenIcons.WarningTriangle, RcTone.CRITICAL, "Onde há mais relatos de assalto agora", "Relatos da comunidade em tempo real")
-        FeatureRow(CitizenIcons.Map, RcTone.INFO, "Mapa em tempo real", "Tudo isso perto de você")
+        Text(
+            "Exemplo do que você acompanha",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FeatureRow(CitizenIcons.FloodWater, RcTone.WARNING, "Risco de alagamento na sua região", "Avisos de chuva forte e relatos")
+        FeatureRow(CitizenIcons.CarIncident, RcTone.CRITICAL, "Acidente que trava o trânsito na via", "Relato de morador · exemplo")
+        // Guia §2.1: mostrar relatos perto da pessoa, nunca rotular bairro como "perigoso".
+        FeatureRow(CitizenIcons.WarningTriangle, RcTone.CRITICAL, "Alertas de assalto perto do seu caminho", "Relatos da comunidade na sua região")
+        FeatureRow(CitizenIcons.Map, RcTone.INFO, "Mapa e transporte no mesmo lugar", "Trilhos, clima e ocorrências perto de você")
     }
 }
 
@@ -295,9 +300,8 @@ private fun PreviewAnonymous() = Column(Modifier.fillMaxWidth()) {
 }
 
 /**
- * Score de confiabilidade do relato (pedido do Erick, 24/11/2026).
- * INTEGRAR: hoje não há análise automática (IA) nem cálculo — o score do usuário é fixo (940).
- * Implementar antes de publicar na loja ou tirar a menção à análise automática.
+ * Confirmação comunitária (honesta com o que já funciona hoje: "Também vi").
+ * Removida menção a "92% + análise automática" que ainda não existe (Checklist Play Store + H2).
  */
 @Composable
 private fun TrustScorePreview() {
@@ -309,14 +313,21 @@ private fun TrustScorePreview() {
     ) {
         Row(Modifier.padding(RcSpacing.md), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(52.dp).background(RcTone.SAFE.container, CircleShape),
+                Modifier.size(48.dp).background(RcTone.SAFE.container, CircleShape),
                 contentAlignment = Alignment.Center
-            ) { Text("92%", style = MaterialTheme.typography.titleSmall, color = RcTone.SAFE.color) }
+            ) {
+                androidx.compose.material3.Icon(
+                    CitizenIcons.VerifiedCheck,
+                    contentDescription = null,
+                    tint = RcTone.SAFE.color,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
             Spacer(Modifier.width(RcSpacing.sm))
             Column(Modifier.weight(1f)) {
-                Text("Confiabilidade do relato", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text("Moradores também viram", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Avaliação de outros moradores + análise automática",
+                    "Quem passa pelo local pode confirmar com \"Também vi\" ou denunciar relatos falsos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -325,15 +336,42 @@ private fun TrustScorePreview() {
     }
 }
 
-/** Passo 3: o botão de SOS de verdade (aqui só demonstra; não aciona nada). */
+/** Passo 3: demonstração estática do SOS (sem botão acionável para não confundir com o SOS real). */
 @Composable
 private fun PreviewSos() {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        RcSosHoldButton(onActivate = {}, size = 168.dp)
+        Surface(
+            shape = CircleShape,
+            color = RcTone.CRITICAL.container,
+            border = BorderStroke(2.dp, RcTone.CRITICAL.color),
+            modifier = Modifier.size(144.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxSize().padding(12.dp)
+            ) {
+                androidx.compose.material3.Icon(
+                    CitizenIcons.Shield,
+                    contentDescription = null,
+                    tint = RcTone.CRITICAL.color,
+                    modifier = Modifier.size(34.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("SOS", style = MaterialTheme.typography.headlineMedium, color = RcTone.CRITICAL.color)
+                Text("Segurar 2 s", style = MaterialTheme.typography.labelSmall, color = RcTone.CRITICAL.color)
+            }
+        }
         Spacer(Modifier.height(RcSpacing.sm))
         Surface(shape = CircleShape, color = RcTheme.colors.safeContainer, contentColor = RcTheme.colors.safe) {
-            Text("Mariana e Carlos recebem sua localização", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            Text("Exemplo · Mariana e Carlos recebem sua localização", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         }
+        Spacer(Modifier.height(RcSpacing.xs))
+        Text(
+            "Ilustração — o botão real fica no escudo SOS no topo do app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

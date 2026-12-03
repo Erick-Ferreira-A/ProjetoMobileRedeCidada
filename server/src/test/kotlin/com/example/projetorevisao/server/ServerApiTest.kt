@@ -221,19 +221,12 @@ class ServerApiTest {
     }
 
     @Test
-    fun telemetryWeatherEndpoint() = testApplication {
+    fun removedDemoEndpointsAreGone() = testApplication {
         application { module() }
-        val response = client.get("/api/v1/telemetry/weather?neighborhood=Cap%C3%A3o+Redondo")
-        assertEquals(HttpStatusCode.OK, response.status)
-        assertTrue(response.bodyAsText().contains("temperatureCelsius"))
-    }
-
-    @Test
-    fun mobilityMetroEndpoint() = testApplication {
-        application { module() }
-        val response = client.get("/api/v1/mobility/metro")
-        assertEquals(HttpStatusCode.OK, response.status)
-        assertTrue(response.bodyAsText().contains("Linha 1 - Azul"))
+        // Dados inventados (clima, distrito, Metrô, rotas seguras, catálogo de integrações) saíram: política da Play.
+        for (path in listOf("/api/v1/telemetry/weather", "/api/v1/telemetry/district", "/api/v1/mobility/metro", "/api/v1/mobility/routes", "/api/v1/integrations/catalog")) {
+            assertEquals(path, HttpStatusCode.NotFound, client.get(path).status)
+        }
     }
 
     private suspend fun HttpClient.registerNewUser(email: String = uniqueEmail(), password: String = "senhaForte1"): String {
@@ -286,7 +279,8 @@ class ServerApiTest {
         for ((path, text) in listOf(
             "/privacidade" to "Política de privacidade",
             "/termos" to "não substitui os serviços de emergência",
-            "/excluir-conta" to "Excluir conta do Rede Cidadã"
+            "/excluir-conta" to "Excluir conta do Rede Cidadã",
+            "/" to "App independente"
         )) {
             val response = client.get(path)
             assertEquals(path, HttpStatusCode.OK, response.status)
@@ -295,6 +289,22 @@ class ServerApiTest {
             assertTrue(path, body.contains(text))
             assertFalse(path, body.contains("{{FORM}}"))
         }
+    }
+
+    @Test
+    fun legalPagesFollowTheVisualGuideAndServeTheirFonts() = testApplication {
+        application { module() }
+        val page = client.get("/privacidade").bodyAsText()
+        // Tokens do Guia Visual v1.0 (fundo quente, primária, marinho) e nada da paleta antiga.
+        for (token in listOf("#F6F4EF", "#121110", "#1D3B8B", "#0A2540", "Bricolage Grotesque", "Atkinson Hyperlegible")) {
+            assertTrue(token, page.contains(token))
+        }
+        for (old in listOf("#1F4E9C", "#E8772E")) assertFalse(old, page.contains(old))
+        val font = client.get("/fonts/atkinson_hyperlegible_next.ttf")
+        assertEquals(HttpStatusCode.OK, font.status)
+        assertTrue(font.readRawBytes().size > 10_000)
+        assertEquals(HttpStatusCode.NotFound, client.get("/fonts/../application.conf").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/fonts/outra.ttf").status)
     }
 
     @Test
@@ -394,6 +404,50 @@ class ServerApiTest {
 
     private suspend fun HttpClient.feed(token: String? = null): String =
         get("/api/v1/incidents") { token?.let { bearerAuth(it) } }.bodyAsText()
+
+    @Test
+    fun onlyIncidentsFromTheLast24HoursAreShown() = testApplication {
+        application { module() }
+        val author = client.registerNewUser()
+        val oldTitle = "Relato antigo ${UUID.randomUUID()}"
+        val oldId = client.createIncident(author, oldTitle)
+        val freshTitle = "Relato novo ${UUID.randomUUID()}"
+        client.createIncident(author, freshTitle)
+        // Envelhece um relato para 25 h atrás direto no banco.
+        DatabaseFactory.getConnection().use { conn ->
+            conn.prepareStatement("UPDATE incidents SET created_at = now() - interval '25 hours' WHERE id = ?").use {
+                it.setString(1, oldId); it.executeUpdate()
+            }
+        }
+        val feed = client.feed()
+        assertTrue(feed.contains(freshTitle))
+        assertFalse("relato com mais de 24 h não pode aparecer", feed.contains(oldTitle))
+        assertEquals(HttpStatusCode.Gone, client.get("/api/v1/incidents/$oldId").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/incidents/inc-nao-existe").status)
+    }
+
+    @Test
+    fun onlyTheAuthorCanDeleteTheirIncident() = testApplication {
+        application { module() }
+        val author = client.registerNewUser()
+        val other = client.registerNewUser()
+        val title = "Relato para excluir ${UUID.randomUUID()}"
+        val id = client.createIncident(author, title)
+
+        assertEquals(HttpStatusCode.Unauthorized, client.delete("/api/v1/incidents/$id").status)
+        assertEquals(HttpStatusCode.Forbidden, client.delete("/api/v1/incidents/$id") { bearerAuth(other) }.status)
+        assertTrue(client.feed().contains(title))
+        // Só o autor recebe viewerIsAuthor = true no próprio relato.
+        fun ownFlag(feed: String) = Json.parseToJsonElement(feed).jsonObject["data"]!!.let { it as kotlinx.serialization.json.JsonArray }
+            .map { it.jsonObject }.first { it["id"]!!.jsonPrimitive.content == id }["viewerIsAuthor"]?.jsonPrimitive?.content ?: "false" // padrão é omitido no JSON
+        assertEquals("true", ownFlag(client.feed(author)))
+        assertEquals("false", ownFlag(client.feed(other)))
+        assertEquals("false", ownFlag(client.feed()))
+
+        assertEquals(HttpStatusCode.OK, client.delete("/api/v1/incidents/$id") { bearerAuth(author) }.status)
+        assertFalse(client.feed().contains(title))
+        assertEquals(HttpStatusCode.NotFound, client.delete("/api/v1/incidents/$id") { bearerAuth(author) }.status)
+    }
 
     @Test
     fun confirmationIsOnePerPersonAndToggles() = testApplication {

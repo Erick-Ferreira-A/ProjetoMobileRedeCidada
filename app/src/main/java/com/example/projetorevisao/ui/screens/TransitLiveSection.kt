@@ -216,7 +216,7 @@ private fun ArrivalsCard(vm: TransitViewModel) {
         Text(
             "Previsão da SPTrans às ${arrivals.referenceTime}. Atualiza sozinha a cada 30 s.",
             style = MaterialTheme.typography.labelSmall,
-            color = Color.Gray
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

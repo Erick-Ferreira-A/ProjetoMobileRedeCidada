@@ -155,7 +155,7 @@ object SpPublicSafetyApiService {
             "Situação das linhas de metrô e trem concedidas, atualizada a cada 5 minutos."),
         source("src-sptrans", "Ônibus municipais", "SPTrans (Olho Vivo)", "Mobilidade SP",
             "Linhas, paradas e previsão de chegada dos ônibus."),
-        source("src-maps", "Mapa", "Google Maps", "Google Cloud",
+        source("src-maps", "Mapa", "Google Maps ou OpenStreetMap", "Mapas",
             "Mapa da cidade e sua localização.")
     )
 

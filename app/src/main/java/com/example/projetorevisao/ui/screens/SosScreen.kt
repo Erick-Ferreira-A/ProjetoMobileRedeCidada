@@ -165,6 +165,7 @@ fun CitizenSosScreen(
     val scope = rememberCoroutineScope()
     var isPreparingSos by remember { mutableStateOf(false) }
     var showAddGuardian by rememberSaveable { mutableStateOf(false) }
+    var guardianToRemove by remember { mutableStateOf<GuardianContact?>(null) }
     var localMessage by remember { mutableStateOf<String?>(null) }
     // Mensagem pronta esperando a escolha do guardião (quando há mais de um).
     var pendingSosText by remember { mutableStateOf<String?>(null) }
@@ -189,9 +190,12 @@ fun CitizenSosScreen(
         scope.launch {
             isPreparingSos = true
             localMessage = null
-            val location = withTimeoutOrNull(5_000) { LocationProvider(context).currentLocation() }
-            val text = sosMessage(location?.latitude, location?.longitude)
-            viewModel.registerSosAlert(location?.latitude, location?.longitude)
+            // Meta de 1 s (anotação do Figma): posição já conhecida do app ou do sistema, sem esperar o GPS fino.
+            val location = withTimeoutOrNull(1_200) { LocationProvider(context).fastLocation(maxWaitMs = 1_000) }
+            val latitude = location?.latitude ?: viewModel.userLatitude
+            val longitude = location?.longitude ?: viewModel.userLongitude
+            val text = sosMessage(latitude, longitude)
+            viewModel.registerSosAlert(latitude, longitude)
             if (phones.size == 1) {
                 if (!context.sendSosToGuardian(phones.first(), text)) {
                     localMessage = "Não há WhatsApp nem SMS neste aparelho. Ligue 190 se estiver em perigo."
@@ -350,9 +354,27 @@ fun CitizenSosScreen(
         }
 
         items(viewModel.guardians, key = { it.id }) { guardian ->
-            GuardianContactCard(guardian = guardian, onRemove = { viewModel.removeGuardian(guardian.id) })
+            GuardianContactCard(guardian = guardian, onRemove = { guardianToRemove = guardian })
         }
 
+    }
+
+    guardianToRemove?.let { guardian ->
+        AlertDialog(
+            onDismissRequest = { guardianToRemove = null },
+            title = { Text("Remover guardião?") },
+            text = { Text("${guardian.name} deixará de aparecer na sua lista de aviso de SOS.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = guardian.id
+                    guardianToRemove = null
+                    viewModel.removeGuardian(id)
+                }) { Text("Remover", color = RcTone.CRITICAL.color) }
+            },
+            dismissButton = {
+                TextButton(onClick = { guardianToRemove = null }) { Text("Cancelar") }
+            }
+        )
     }
 
     pendingSosText?.let { text ->
@@ -425,7 +447,14 @@ private fun AddGuardianDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                errorMessage?.let { Text(it, color = CitizenStatusColors.critical, style = MaterialTheme.typography.bodySmall) }
+                if (name.isBlank() || phone.count { it.isDigit() } < 8) {
+                    Text(
+                        "Preencha o nome e um telefone com DDD (mínimo 8 dígitos) para salvar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                errorMessage?.let { Text(it, color = RcTone.CRITICAL.color, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
@@ -456,10 +485,10 @@ private fun GuardianContactCard(guardian: GuardianContact, onRemove: () -> Unit)
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(BrandBlue.copy(alpha = 0.14f)),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(CitizenIcons.Groups, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(20.dp))
+                Icon(CitizenIcons.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {

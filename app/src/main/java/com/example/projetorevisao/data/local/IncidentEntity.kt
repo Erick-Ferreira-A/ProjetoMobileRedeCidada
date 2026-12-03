@@ -34,5 +34,7 @@ data class IncidentEntity(
     /** Quando o relato foi criado (ms). 0 = desconhecido (registros antigos). */
     @ColumnInfo(defaultValue = "0") val createdAtEpochMs: Long = 0,
     /** true = cópia de um relato do servidor; false = criado aqui e ainda não enviado. */
-    @ColumnInfo(defaultValue = "0") val fromServer: Boolean = false
+    @ColumnInfo(defaultValue = "0") val fromServer: Boolean = false,
+    /** true = relato desta pessoa (pode excluir). Vem do servidor (`viewerIsAuthor`) ou foi criado aqui. */
+    @ColumnInfo(defaultValue = "0") val isOwn: Boolean = false
 )

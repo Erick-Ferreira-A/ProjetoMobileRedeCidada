@@ -1,5 +1,6 @@
 package com.example.projetorevisao.server.repository
 
+import com.example.projetorevisao.server.config.AppConfig
 import com.example.projetorevisao.server.database.DatabaseFactory
 import com.example.projetorevisao.server.models.*
 import java.sql.Timestamp
@@ -79,7 +80,17 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
      * Relatos visíveis. Com [viewerId], também esconde o que a pessoa denunciou e os relatos de quem ela
      * bloqueou, e diz se ela já confirmou cada um.
      */
-    fun getIncidents(neighborhoodFilter: String?, categoryFilter: String?, query: String?, viewerId: String? = null): List<IncidentDto> {
+    /**
+     * Relatos visíveis, do mais novo para o mais antigo. Só entram os das últimas [windowHours] horas
+     * (padrão `INCIDENT_WINDOW_HOURS`, 24 h): passou disso, o relato some do mapa, da lista e dos vídeos.
+     */
+    fun getIncidents(
+        neighborhoodFilter: String?,
+        categoryFilter: String?,
+        query: String?,
+        viewerId: String? = null,
+        windowHours: Int = AppConfig.incidentWindowHours
+    ): List<IncidentDto> {
         val list = mutableListOf<IncidentDto>()
         DatabaseFactory.getConnection().use { conn ->
             // Contadores calculados na consulta (no SQLite eram colunas soltas que podiam ficar erradas).
@@ -87,10 +98,15 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                 "(SELECT COUNT(*) FROM incident_confirmations c WHERE c.incident_id = incidents.id) AS confirmations, " +
                 "(SELECT COUNT(*) FROM comments m WHERE m.incident_id = incidents.id) AS comments_count, " +
                 (if (viewerId != null) "EXISTS(SELECT 1 FROM incident_confirmations c WHERE c.incident_id = incidents.id AND c.user_id = ?)"
-                else "FALSE") + " AS viewer_confirmed FROM incidents WHERE NOT hidden"
+                else "FALSE") + " AS viewer_confirmed, " +
+                (if (viewerId != null) "COALESCE(reporter_id = ?, FALSE)" else "FALSE") + " AS viewer_is_author" +
+                " FROM incidents WHERE NOT hidden" +
+                // windowHours é um Int da configuração (não vem do usuário).
+                " AND created_at > now() - interval '$windowHours hours'"
             val params = mutableListOf<String>()
             if (viewerId != null) {
-                params.add(viewerId)
+                params.add(viewerId) // viewer_confirmed
+                params.add(viewerId) // viewer_is_author
                 sql += " AND id NOT IN (SELECT incident_id FROM incident_reports WHERE reporter_user_id = ?)"
                 params.add(viewerId)
                 sql += " AND (reporter_id IS NULL OR reporter_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?))"
@@ -144,6 +160,7 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
                             longitude = rs.getDouble("longitude"),
                             aiSafetyRecommendation = safetyTipFor(category),
                             userConfirmed = rs.getBoolean("viewer_confirmed"),
+                            viewerIsAuthor = rs.getBoolean("viewer_is_author"),
                             createdAtEpochMs = createdAt
                         )
                     )
@@ -153,6 +170,17 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
         val media = mediaRepository.mediaForAll(list.map { it.id })
         return list.map { it.copy(media = media[it.id].orEmpty()) }
     }
+
+    /** Situação de um relato que não voltou em [getIncidents]: existe mas passou da janela de exibição? */
+    fun isExpired(incidentId: String, windowHours: Int = AppConfig.incidentWindowHours): Boolean =
+        DatabaseFactory.getConnection().use { conn ->
+            conn.prepareStatement(
+                "SELECT 1 FROM incidents WHERE id = ? AND NOT hidden AND created_at <= now() - interval '$windowHours hours'"
+            ).use { st ->
+                st.setString(1, incidentId)
+                st.executeQuery().use { it.next() }
+            }
+        }
 
     fun createIncident(reporterId: String, req: CreateIncidentRequest): IncidentDto {
         val id = "inc-${UUID.randomUUID().toString().take(8)}"
@@ -182,6 +210,7 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
             longitude = req.longitude ?: lon,
             aiSafetyRecommendation = safetyTipFor(req.category),
             userConfirmed = false,
+            viewerIsAuthor = true,
             createdAtEpochMs = now
         )
 
@@ -320,114 +349,6 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
         return list
     }
 
-    // --- TELEMETRY ---
-
-    fun getWeatherTelemetry(neighborhood: String): WeatherTelemetryDto {
-        val timeLabel = SimpleDateFormat("HH:mm", Locale.forLanguageTag("pt-BR")).format(Date())
-        return WeatherTelemetryDto(
-            regionName = neighborhood,
-            temperatureCelsius = 21.2,
-            precipitationMm = 4.5,
-            windSpeedKmh = 18.0,
-            windGustsKmh = 35.0,
-            humidityPercent = 82,
-            conditionLabel = "Pancadas de Chuva Isoladas em SP",
-            inmetAlertLevel = "AMARELO",
-            cgeFloodRiskLabel = "Monitoramento do CGE indica pontos de atenção para alagamentos em vias baixas.",
-            cgeKeywordMatchCount = 2,
-            sourceApi = "Open-Meteo + INMET Alert-AS & CGE-SP",
-            lastUpdatedTime = timeLabel,
-            isLiveNetworkData = true
-        )
-    }
-
-    fun getDistrictTelemetry(neighborhood: String): DistrictTelemetryDto {
-        return when {
-            neighborhood.contains("Capão Redondo", ignoreCase = true) -> DistrictTelemetryDto(
-                dpCode = "47º DP",
-                dpName = "47º Distrito Policial - Capão Redondo",
-                militaryBattalion = "37º BPM/M • Comando de Policiamento Zona Sul",
-                smartSampaCamerasActive = 152,
-                securityTotemsCount = 9,
-                riskIndexScore = 64,
-                peakAlertHours = "18h00 às 23h00 (Retorno Metrô Linha 5-Lilás)",
-                recentTrendSummary = "Redução de 14% em furtos no entorno do Parque Santo Dias após ativação de Base Móvel e alertas comunitários.",
-                sp156OpenProtocolsNearby = 12,
-                isLiveSynced = true
-            )
-            neighborhood.contains("Paulista", ignoreCase = true) -> DistrictTelemetryDto(
-                dpCode = "78º DP",
-                dpName = "78º Distrito Policial - Jardins / Bela Vista",
-                militaryBattalion = "11º BPM/M • Operação Centro Seguro",
-                smartSampaCamerasActive = 418,
-                securityTotemsCount = 26,
-                riskIndexScore = 52,
-                peakAlertHours = "12h00 às 14h30 e 18h30 às 21h30",
-                recentTrendSummary = "Atenção redobrada para furtos de celulares por bicicletas na ciclovia e cruzamentos.",
-                sp156OpenProtocolsNearby = 7,
-                isLiveSynced = true
-            )
-            else -> DistrictTelemetryDto(
-                dpCode = "14º DP",
-                dpName = "14º Distrito Policial - Pinheiros",
-                militaryBattalion = "23º BPM/M • Zona Oeste",
-                smartSampaCamerasActive = 270,
-                securityTotemsCount = 18,
-                riskIndexScore = 46,
-                peakAlertHours = "19h00 às 23h30 (Eixo Faria Lima / Teodoro Sampaio)",
-                recentTrendSummary = "Integração Smart Sampa + Ilumina SP priorizando reparos de iluminação pública perto de estações.",
-                sp156OpenProtocolsNearby = 5,
-                isLiveSynced = true
-            )
-        }
-    }
-
-    // --- MOBILITY ---
-
-    fun getMetroLines(): List<MetroLineDto> {
-        return listOf(
-            MetroLineDto("L1", "Linha 1 - Azul", "Metrô SP", "#003399", "Operação Normal", true, "Média", 3, "Monitoramento ostensivo nas estações Sé e Luz.", 48),
-            MetroLineDto("L2", "Linha 2 - Verde", "Metrô SP", "#008055", "Operação Normal", true, "Tranquila", 4, "Patrulhamento integrado na Av. Paulista.", 36),
-            MetroLineDto("L3", "Linha 3 - Vermelha", "Metrô SP", "#EE3338", "Operação Normal", true, "Intensa", 2, "Reforço policial no Terminal Barra Funda e Brás.", 62),
-            MetroLineDto("L4", "Linha 4 - Amarela", "ViaQuatro", "#FFCC00", "Operação Normal", true, "Tranquila", 3, "Câmeras de reconhecimento facial ativas.", 40),
-            MetroLineDto("L5", "Linha 5 - Lilás", "ViaMobilidade", "#800080", "Operação Normal", true, "Média", 4, "Integração segura no Terminal Capão Redondo.", 32),
-            MetroLineDto("L15", "Linha 15 - Prata", "Metrô SP", "#808080", "Velocidade Reduzida", false, "Média", 6, "Atenção ao tempo de espera elevado na estação Vila Prudente.", 18)
-        )
-    }
-
-    fun getSafeRoutes(): List<SafeRouteDto> {
-        return listOf(
-            SafeRouteDto(
-                id = "rt-1",
-                origin = "Estação Capão Redondo (Linha 5)",
-                destination = "Parque Santo Dias",
-                title = "Rota Recomendada • Ilumina SP & Câmeras Smart Sampa",
-                durationMinutes = 12,
-                distanceKm = "0.9 km",
-                safetyScore = 92,
-                lightingCoveragePercent = 95,
-                activeCamerasCount = 14,
-                avoidedIncidentsCount = 3,
-                isRecommendedSafe = true,
-                routeSummary = "Caminho priorizado com totens de segurança eiluminação LED recente."
-            ),
-            SafeRouteDto(
-                id = "rt-2",
-                origin = "Estação Trianon-Masp",
-                destination = "Conjunto Nacional",
-                title = "Eixo Paulista Monitorado",
-                durationMinutes = 8,
-                distanceKm = "0.6 km",
-                safetyScore = 96,
-                lightingCoveragePercent = 100,
-                activeCamerasCount = 28,
-                avoidedIncidentsCount = 5,
-                isRecommendedSafe = true,
-                routeSummary = "Monitoramento constante da Operação Centro Seguro."
-            )
-        )
-    }
-
     // --- REELS ---
     // A tabela antiga de reels (curtida global, conteúdo fixo) saiu no Postgres. O feed de vídeos do app
     // vem dos anexos dos relatos; estas rotas ficam só para versões antigas do app não quebrarem.
@@ -548,41 +469,6 @@ class ServerRepository(private val mediaRepository: MediaRepository = MediaRepos
             else -> "Atenção redobrada ao transitar por esta região."
         }
     }
-
-    // --- INTEGRATIONS CATALOG ---
-
-    fun getIntegratedApisCatalog(): List<ExternalApiStatusDto> = listOf(
-        ExternalApiStatusDto(
-            id = "api-weather",
-            name = "Open-Meteo, INMET e CGE-SP",
-            provider = "Serviços públicos de Meteorologia e Alagamentos",
-            endpointSummary = "api.open-meteo.com • cgesp.org",
-            category = "Meteorologia",
-            isConnected = true,
-            latencyMs = 45,
-            featuresProvided = "Leitura de temperatura, precipitação e alagamentos."
-        ),
-        ExternalApiStatusDto(
-            id = "api-overpass",
-            name = "Overpass / OpenStreetMap",
-            provider = "OpenStreetMap contributors",
-            endpointSummary = "overpass-api.de/api/interpreter",
-            category = "Segurança SP",
-            isConnected = true,
-            latencyMs = 120,
-            featuresProvided = "Mapeamento de bases policiais e iluminação pública."
-        ),
-        ExternalApiStatusDto(
-            id = "api-metro",
-            name = "Direto do Metrô SP & ViaMobilidade",
-            provider = "Companhia do Metropolitano de São Paulo",
-            endpointSummary = "metro.sp.gov.br/Sistemas/direto-do-metro",
-            category = "Mobilidade SP",
-            isConnected = true,
-            latencyMs = 38,
-            featuresProvided = "Status em tempo real das linhas L1, L2, L3, L4, L5, L15."
-        )
-    )
 
     private fun getCoordsForNeighborhood(neighborhood: String): Pair<Double, Double> {
         return when {

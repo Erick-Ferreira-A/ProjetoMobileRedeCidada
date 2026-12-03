@@ -7,9 +7,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.projetorevisao.ui.designsystem.RcAccentButton
+import com.example.projetorevisao.ui.theme.RcTheme
+import com.example.projetorevisao.ui.theme.RcTone
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
@@ -85,9 +92,17 @@ fun ReportIncidentModalSheet(
     var description by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("Próximo a $currentNeighborhood") }
     var isAnonymous by rememberSaveable { mutableStateOf(defaultAnonymous) }
-    var formError by rememberSaveable { mutableStateOf(false) }
+    var triedSubmit by rememberSaveable { mutableStateOf(false) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var attachments by remember { mutableStateOf(listOf<Uri>()) }
+    val titleError = triedSubmit && title.isBlank()
+    val addressError = triedSubmit && address.isBlank()
+    val descriptionError = triedSubmit && description.isBlank()
+    val hasDraft = title.isNotBlank() || description.isNotBlank() || attachments.isNotEmpty()
+    fun requestClose() {
+        if (hasDraft) showDiscardDialog = true else onDismiss()
+    }
     // Seletor de fotos do Android: não precisa de permissão de armazenamento.
     val mediaPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MediaAttachment.MAX_ATTACHMENTS)
@@ -148,7 +163,7 @@ fun ReportIncidentModalSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::requestClose,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
@@ -181,16 +196,17 @@ fun ReportIncidentModalSheet(
             }
 
             // Anonymous Toggle Card (Figma UX Finding: "Anonimato é chave")
+            // Contraste corrigido: container suave + texto escuro/claro do tema (antes usava safe sobre safe).
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = if (isAnonymous) {
-                    CitizenStatusColors.verifiedBadgeBg
+                    RcTone.SAFE.container
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerLow
                 },
                 border = BorderStroke(
                     1.dp,
-                    if (isAnonymous) CitizenStatusColors.safe else MaterialTheme.colorScheme.outlineVariant
+                    if (isAnonymous) RcTone.SAFE.color.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -206,7 +222,7 @@ fun ReportIncidentModalSheet(
                         Icon(
                             imageVector = if (isAnonymous) CitizenIcons.VisibilityOff else CitizenIcons.Person,
                             contentDescription = null,
-                            tint = if (isAnonymous) CitizenStatusColors.safe else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isAnonymous) RcTone.SAFE.color else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -214,13 +230,13 @@ fun ReportIncidentModalSheet(
                             Text(
                                 text = if (isAnonymous) "Publicar como anônimo" else "Publicar com meu nome",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (isAnonymous) CitizenStatusColors.safe else MaterialTheme.colorScheme.onSurface,
+                                color = if (isAnonymous) RcTone.SAFE.color else MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "No modo anônimo, seu nome não aparece para outras pessoas.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -228,8 +244,8 @@ fun ReportIncidentModalSheet(
                         checked = isAnonymous,
                         onCheckedChange = { isAnonymous = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = CitizenStatusColors.safe
+                            checkedThumbColor = MaterialTheme.colorScheme.surface,
+                            checkedTrackColor = RcTone.SAFE.color
                         )
                     )
                 }
@@ -286,9 +302,11 @@ fun ReportIncidentModalSheet(
 
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it; formError = false },
+                onValueChange = { title = it.take(120) },
                 label = { Text("Título curto da ocorrência") },
                 placeholder = { Text("Ex: Suspeitos em moto próximo à saída do metrô") },
+                isError = titleError,
+                supportingText = if (titleError) { { Text("Informe um título curto para o relato.") } } else null,
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -296,15 +314,17 @@ fun ReportIncidentModalSheet(
 
             OutlinedTextField(
                 value = address,
-                onValueChange = { address = it; formError = false },
+                onValueChange = { address = it.take(200) },
                 label = { Text("Localização (edite ou informe manualmente)") },
                 leadingIcon = {
                     Icon(
                         imageVector = CitizenIcons.LocationPin,
                         contentDescription = null,
-                        tint = BrandOrange
+                        tint = RcTheme.colors.accentText
                     )
                 },
+                isError = addressError,
+                supportingText = if (addressError) { { Text("Informe o endereço ou ponto de referência.") } } else null,
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -312,22 +332,21 @@ fun ReportIncidentModalSheet(
 
             OutlinedTextField(
                 value = description,
-                onValueChange = { description = it; formError = false },
+                onValueChange = { description = it.take(2000) },
                 label = { Text("Detalhes do relato") },
-                placeholder = { Text("Descreva o que aconteceu, sentido da via ou orientações de segurança...") },
+                placeholder = { Text("Descreva o que aconteceu, sentido da via ou orientações...") },
+                isError = descriptionError,
+                supportingText = {
+                    Text(
+                        if (descriptionError) "Escreva uma descrição curta do que está acontecendo."
+                        else "Não escreva nomes, placas nem números de casas."
+                    )
+                },
                 minLines = 2,
                 maxLines = 3,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (formError) {
-                Text(
-                    text = "Preencha o título, o endereço e a descrição para salvar o relato.",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
 
             // Photo / Reel Video Attachment Button
             if (attachments.isNotEmpty()) {
@@ -335,7 +354,10 @@ fun ReportIncidentModalSheet(
                     items(attachments, key = { it.toString() }) { uri ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             LocalMediaThumbnail(uri = uri, isVideo = MediaAttachment.isVideo(context, uri), size = 76.dp)
-                            TextButton(onClick = { attachments = attachments - uri }) { Text("Remover") }
+                            TextButton(
+                                onClick = { attachments = attachments - uri },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("Remover") }
                         }
                     }
                 }
@@ -348,27 +370,29 @@ fun ReportIncidentModalSheet(
                 fontWeight = FontWeight.Bold
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                AttachButton("Foto", enabled = canAddMore, modifier = Modifier.weight(1f)) { requestCamera("photo") }
-                AttachButton("Vídeo", enabled = canAddMore, modifier = Modifier.weight(1f)) { requestCamera("video") }
-                AttachButton("Galeria", enabled = canAddMore, modifier = Modifier.weight(1f)) {
+                AttachButton("Foto", CitizenIcons.Camera, enabled = canAddMore, modifier = Modifier.weight(1f)) { requestCamera("photo") }
+                AttachButton("Vídeo", CitizenIcons.Reels, enabled = canAddMore, modifier = Modifier.weight(1f)) { requestCamera("video") }
+                AttachButton("Galeria", CitizenIcons.PhotoLibrary, enabled = canAddMore, modifier = Modifier.weight(1f)) {
                     mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }
             }
             cameraMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(it, color = RcTheme.colors.critical, style = MaterialTheme.typography.bodySmall)
             }
 
-            Button(
+            // Guia visual §2.3: laranja sempre com texto escuro (RcAccentButton), nunca texto branco.
+            RcAccentButton(
+                text = if (attachments.isEmpty()) "Enviar relato" else "Enviar relato (${attachments.size} anexo(s))",
                 onClick = {
+                    triedSubmit = true
                     if (title.isBlank() || address.isBlank() || description.isBlank()) {
-                        formError = true
-                        return@Button
+                        return@RcAccentButton
                     }
                     onSubmitReport(
                         selectedCategory,
-                        title,
-                        description,
-                        address,
+                        title.trim(),
+                        description.trim(),
+                        address.trim(),
                         isAnonymous,
                         attachments
                     )
@@ -376,41 +400,47 @@ fun ReportIncidentModalSheet(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 64.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = BrandOrange,
-                    contentColor = Color.White
-                )
-            ) {
-                Icon(
-                    imageVector = CitizenIcons.Shield,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (attachments.isEmpty()) "Enviar relato" else "Enviar relato com ${attachments.size} anexo(s)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+                    .heightIn(min = 56.dp)
+            )
         }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Descartar relato?") },
+            text = { Text("Você já preencheu parte do relato. Se fechar agora, esse rascunho será perdido.") },
+            confirmButton = {
+                TextButton(onClick = { showDiscardDialog = false; onDismiss() }) { Text("Descartar", color = RcTheme.colors.critical) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) { Text("Continuar") }
+            }
+        )
     }
 }
 
 @Composable
-private fun AttachButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun AttachButton(label: String, icon: ImageVector, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.heightIn(min = 48.dp)
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+        modifier = modifier.heightIn(min = 56.dp)
     ) {
-        Icon(CitizenIcons.Camera, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, contentDescription = null, tint = RcTheme.colors.accentText, modifier = Modifier.size(20.dp))
+            Text(
+                label,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

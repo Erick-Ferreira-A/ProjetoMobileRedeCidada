@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -44,8 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.example.projetorevisao.ui.theme.RcTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,6 +96,7 @@ fun CitizenLoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -177,7 +183,8 @@ fun CitizenLoginScreen(
                     KeyboardType.Password,
                     transformation = passwordTransformation,
                     supporting = if (isRegister) "Mínimo de 8 caracteres, com letras e números." else null,
-                    imeAction = if (isRegister) ImeAction.Next else ImeAction.Done
+                    imeAction = if (isRegister) ImeAction.Next else ImeAction.Done,
+                    onDone = if (isRegister) null else ::submit
                 )
                 if (isRegister) {
                     FormField(
@@ -186,18 +193,33 @@ fun CitizenLoginScreen(
                         "Confirmar senha",
                         KeyboardType.Password,
                         transformation = passwordTransformation,
-                        imeAction = ImeAction.Done
+                        imeAction = ImeAction.Done,
+                        onDone = ::submit
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = showPassword, onCheckedChange = { showPassword = it })
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(value = showPassword, role = Role.Checkbox, onValueChange = { showPassword = it })
+                ) {
+                    Checkbox(checked = showPassword, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
                     Text("Mostrar senha", style = MaterialTheme.typography.bodyMedium)
                 }
 
                 if (isRegister) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = acceptedTerms, onCheckedChange = { acceptedTerms = it })
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(value = acceptedTerms, role = Role.Checkbox, onValueChange = { acceptedTerms = it })
+                    ) {
+                        Checkbox(checked = acceptedTerms, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             "Li e aceito os termos de uso e a política de privacidade. Não vou publicar relatos falsos, ofensivos ou com dados pessoais de outras pessoas.",
                             style = MaterialTheme.typography.bodySmall
@@ -209,7 +231,7 @@ fun CitizenLoginScreen(
                 authViewModel.errorMessage?.let { message ->
                     Text(
                         text = message,
-                        color = CitizenStatusColors.critical,
+                        color = RcTheme.colors.critical,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -281,7 +303,8 @@ private fun FormField(
     placeholder: String? = null,
     supporting: String? = null,
     transformation: VisualTransformation = VisualTransformation.None,
-    imeAction: ImeAction = ImeAction.Next
+    imeAction: ImeAction = ImeAction.Next,
+    onDone: (() -> Unit)? = null
 ) {
     OutlinedTextField(
         value = value,
@@ -291,6 +314,7 @@ private fun FormField(
         supportingText = supporting?.let { { Text(it) } },
         visualTransformation = transformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()

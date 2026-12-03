@@ -75,6 +75,9 @@ import com.example.projetorevisao.ui.viewmodel.rememberCitizenViewModel
 /** Faixas do score de confiabilidade (0 a 1000). */
 internal data class TrustLevel(val label: String, val tone: RcTone, val explanation: String)
 
+/** Liga o card de confiabilidade quando o cálculo real existir (Etapa 4). */
+private const val SHOW_TRUST_SCORE = false
+
 internal fun trustLevelOf(score: Int): TrustLevel = when {
     score >= 900 -> TrustLevel("Muito confiável", RcTone.SAFE, "Seus relatos aparecem primeiro para a vizinhança.")
     score >= 750 -> TrustLevel("Confiável", RcTone.SAFE, "Seus relatos aparecem normalmente.")
@@ -102,6 +105,7 @@ fun CitizenProfileScreen(
     val session by SessionManager.session.collectAsState()
     val loggedIn = viewModel.isLoggedIn
     var showSources by rememberSaveable { mutableStateOf(false) }
+    var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     val name = local.displayName.ifBlank { viewModel.currentUserName?.ifBlank { null } ?: if (loggedIn) "Sua conta" else "Visitante" }
@@ -142,18 +146,16 @@ fun CitizenProfileScreen(
         }
 
         // 2. Confiabilidade (estilo nota do Uber): o número, a faixa e como funciona.
-        item(key = "trust") {
+        // INTEGRAR (Etapa 4 do plano): o card volta quando o score for calculado de verdade (trust_events).
+        // Até lá não aparece nada sobre nota: regra de 03/12/2026, nada "Em breve" no build da loja.
+        if (SHOW_TRUST_SCORE) item(key = "trust") {
             TrustScoreCard(score = session?.trustScore, loggedIn = loggedIn, onRequestLogin = onRequestLogin)
         }
 
         // 3. Atalhos.
         item(key = "shortcuts") {
             SectionCard {
-                ProfileRow(CitizenIcons.Notifications, "Meus relatos", "O que você publicou e quantos confirmaram", badge = RcSource.ComingSoon) { onComingSoon("Meus relatos") }
-                RowDivider()
                 ProfileRow(CitizenIcons.Groups, "Guardiões", "Quem recebe seu aviso de SOS") { onOpenGuardians() }
-                RowDivider()
-                ProfileRow(CitizenIcons.ThumbUp, "Avaliações", "Como a comunidade avaliou seus relatos", badge = RcSource.ComingSoon) { onComingSoon("Avaliações") }
             }
         }
 
@@ -171,10 +173,6 @@ fun CitizenProfileScreen(
                     Spacer(Modifier.width(RcSpacing.sm))
                     Switch(checked = viewModel.anonymousReportingDefault, onCheckedChange = { viewModel.toggleAnonymousDefault(it) })
                 }
-                RowDivider()
-                ProfileRow(CitizenIcons.Notifications, "Notificações", "Alertas perto de você e do seu trajeto", badge = RcSource.ComingSoon) { onComingSoon("Notificações") }
-                RowDivider()
-                ProfileRow(CitizenIcons.Play, "Vídeos", "Tocar sozinho: sempre, só no Wi-Fi ou nunca", badge = RcSource.ComingSoon) { onComingSoon("Preferência de vídeos") }
             }
         }
 
@@ -192,9 +190,8 @@ fun CitizenProfileScreen(
         item(key = "account") {
             SectionCard(title = "Conta") {
                 if (loggedIn) {
-                    ProfileRow(CitizenIcons.ArrowBack, "Sair da conta", "Seus dados pessoais deste aparelho são apagados") {
-                        LocalProfileStore.clear(context)
-                        authViewModel.logout(onLoggedOut)
+                    ProfileRow(CitizenIcons.ArrowBack, "Sair da conta", "Encerra a sessão neste aparelho") {
+                        showLogoutDialog = true
                     }
                     RowDivider()
                     ProfileRow(CitizenIcons.Lock, "Excluir minha conta", "Apaga conta, guardiões e alertas SOS do servidor", danger = true) {
@@ -207,6 +204,28 @@ fun CitizenProfileScreen(
                 Box(Modifier.padding(horizontal = RcSpacing.sm)) { LegalLinks(showDeletion = loggedIn) }
             }
         }
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Sair da conta?") },
+            text = {
+                Text(
+                    "Sua sessão será encerrada e os dados de edição de perfil salvos só neste aparelho (foto, telefone e endereço) serão removidos."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutDialog = false
+                    LocalProfileStore.clear(context)
+                    authViewModel.logout(onLoggedOut)
+                }) { Text("Sair") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") }
+            }
+        )
     }
 
     if (showDeleteDialog) {
@@ -254,57 +273,67 @@ private fun TrustScoreCard(score: Int?, loggedIn: Boolean, onRequestLogin: () ->
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(RcSpacing.md), verticalArrangement = Arrangement.spacedBy(RcSpacing.xs)) {
-            Text("Sua confiabilidade", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.semantics { heading() })
-            if (!loggedIn || score == null) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    "Entre para ter um score. Ele mostra à vizinhança o quanto seus relatos são confirmados.",
+                    "Sua confiabilidade",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+                RcSourceBadge(RcSource.ComingSoon)
+            }
+            if (!loggedIn) {
+                Text(
+                    "Entre para acompanhar como a comunidade confirma os relatos que você publica.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 RcSecondaryButton("Entrar", onClick = onRequestLogin)
                 return@Column
             }
-            val level = trustLevelOf(score)
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("$score", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(" / 1000", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                Spacer(Modifier.weight(1f))
-                Surface(shape = CircleShape, color = level.tone.container, contentColor = level.tone.color) {
-                    Text(level.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            // INTEGRAR: cálculo real por eventos (trust_events) entra na próxima etapa do servidor.
+            // Contas novas no Postgres começam com 0; não mostrar nota numérica nem "Em revisão"
+            // enquanto o cálculo não existir de verdade (checklist Play Store + H1/H2).
+            val hasCalculatedScore = score != null && score > 0 && score != 940
+            if (hasCalculatedScore) {
+                val level = trustLevelOf(score)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("$score", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(" / 1000", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                    Spacer(Modifier.weight(1f))
+                    Surface(shape = CircleShape, color = level.tone.container, contentColor = level.tone.color) {
+                        Text(level.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
                 }
+                LinearProgressIndicator(
+                    progress = { (score / 1000f).coerceIn(0f, 1f) },
+                    color = level.tone.color,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
+                )
+                Text(level.explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(
+                    "Seus relatos aparecem normalmente para a vizinhança. A pontuação automática baseada nas confirmações da comunidade está em desenvolvimento.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
-            LinearProgressIndicator(
-                progress = { (score / 1000f).coerceIn(0f, 1f) },
-                color = level.tone.color,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
-            )
-            Text(level.explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "Ocultar como funciona" else "Como funciona", style = MaterialTheme.typography.labelLarge)
-                }
-                Spacer(Modifier.weight(1f))
-                RcSourceBadge(RcSource.ComingSoon)
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Ocultar como vai funcionar" else "Como vai funcionar", style = MaterialTheme.typography.labelLarge)
             }
             AnimatedVisibility(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        "Sobe quando outras pessoas confirmam o que você relatou (\"Também vi\").",
-                        "Sobe quando você confirma relatos que depois se mostram verdadeiros.",
-                        "Desce quando um relato seu é denunciado e removido pela moderação.",
-                        "Score baixo faz seus relatos passarem por revisão antes de aparecer — é o freio contra notícia falsa."
+                        "Vai subir quando outras pessoas confirmarem o que você relatou (\"Também vi\").",
+                        "Vai considerar o histórico de relatos confirmados pela comunidade.",
+                        "Relatos denunciados e removidos pela moderação reduzem a confiabilidade."
                     ).forEach { line ->
                         Row {
                             Text("•  ", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
-                    Text(
-                        "Em integração: hoje todas as contas começam com 940 e o número ainda não muda sozinho.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

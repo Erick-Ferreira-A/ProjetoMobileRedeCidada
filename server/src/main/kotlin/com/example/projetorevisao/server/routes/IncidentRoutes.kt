@@ -4,6 +4,8 @@ import com.example.projetorevisao.server.models.*
 import com.example.projetorevisao.server.repository.CommunityActionResult
 import com.example.projetorevisao.server.repository.MediaRepository
 import com.example.projetorevisao.server.repository.ModerationRepository
+import com.example.projetorevisao.server.repository.OwnDeleteResult
+import com.example.projetorevisao.server.config.AppConfig
 import com.example.projetorevisao.server.repository.ServerRepository
 import com.example.projetorevisao.server.repository.UploadResult
 import io.ktor.http.ContentType
@@ -84,6 +86,8 @@ fun Route.incidentRoutes(
                 val item = repository.getIncidents(null, null, null, viewer).firstOrNull { it.id == id }
                 if (item != null) {
                     call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = item))
+                } else if (repository.isExpired(id)) {
+                    call.respondError(HttpStatusCode.Gone, "Este relato expirou. Mostramos só as últimas ${AppConfig.incidentWindowHours} horas.")
                 } else {
                     call.respondError(HttpStatusCode.NotFound, "Incidente não encontrado.")
                 }
@@ -164,6 +168,15 @@ fun Route.incidentRoutes(
                     doneMessage = "Pronto. Você não verá mais relatos desta pessoa.",
                     ownMessage = "Este relato é seu."
                 )
+            }
+
+            // Só quem publicou pode apagar o próprio relato.
+            delete("/{id}") {
+                when (moderationRepository.deleteOwnIncident(call.userId(), call.parameters["id"]!!)) {
+                    OwnDeleteResult.DELETED -> call.respond(HttpStatusCode.OK, ApiResponse<Unit>(success = true, message = "Relato excluído."))
+                    OwnDeleteResult.NOT_AUTHOR -> call.respondError(HttpStatusCode.Forbidden, "Só quem publicou pode excluir este relato.")
+                    OwnDeleteResult.NOT_FOUND -> call.respondError(HttpStatusCode.NotFound, "Relato não encontrado.")
+                }
             }
 
             post("/{id}/comments") {

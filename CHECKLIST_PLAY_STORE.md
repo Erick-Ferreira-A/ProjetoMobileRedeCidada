@@ -19,10 +19,10 @@ Legenda: **🔑 Marnes** (dono da conta do Play Console) · **👤 Fred** · **�
 - [ ] 👤 Lista de **15 e-mails** de testadores (contas Google da Play Store) e avisar que precisam instalar e **usar por 14 dias**
 
 ## 2. Telas do app (Erick decide; o Claude não mexeu nas telas)
-- [ ] 🎨 **Onboarding, passo 2:** o card "Confiabilidade do relato · 92% · Avaliação de outros moradores + **análise automática**" promete algo que não existe (não há IA; o score é fixo). Promessa falsa é motivo comum de recusa. Sugestão: trocar por "Moradores também viram" (contagem de "Também vi", que já funciona)
-- [ ] 🎨 **Perfil → Sua confiabilidade:** conta nova começa com score **0**, o que mostra "Em revisão: seus relatos passam por revisão", e isso não acontece. Sugestão: esconder o número até o score existir. O texto "todas as contas começam com 940" também não é verdade (só a demo)
-- [ ] 🎨 **Relatar:** o card verde do "Publicar como anônimo" está com o texto quase invisível, e o botão "Galeria" quebra em duas linhas ("Galeri / a")
-- [ ] 🎨 Se mudar alguma tela: subir `versionCode` (hoje 2) e pedir ao Claude um `.aab` novo
+- [x] 🎨 (feito na Fase 1, 01/12) **Onboarding, passo 2:** o card "Confiabilidade do relato · 92% · Avaliação de outros moradores + **análise automática**" promete algo que não existe (não há IA; o score é fixo). Promessa falsa é motivo comum de recusa. Sugestão: trocar por "Moradores também viram" (contagem de "Também vi", que já funciona)
+- [x] 🎨 (feito na Fase 1, 01/12) **Perfil → Sua confiabilidade:** conta nova começa com score **0**, o que mostra "Em revisão: seus relatos passam por revisão", e isso não acontece. Sugestão: esconder o número até o score existir. O texto "todas as contas começam com 940" também não é verdade (só a demo)
+- [x] 🎨 (feito na Fase 1, 01/12) **Relatar:** o card verde do "Publicar como anônimo" está com o texto quase invisível, e o botão "Galeria" quebra em duas linhas ("Galeri / a")
+- [ ] 🎨 Se mudar alguma tela: subir `versionCode` (hoje 3, versão 1.0.2, com a Etapa 1 de 03/12) e pedir ao Claude um `.aab` novo
 
 ## 3. Criar o app e preencher o Console (depois do bloco 1)
 > Respostas prontas em [`PLAY_CONSOLE_RESPOSTAS.md`](PLAY_CONSOLE_RESPOSTAS.md). Imagens prontas em [`loja/`](loja/).

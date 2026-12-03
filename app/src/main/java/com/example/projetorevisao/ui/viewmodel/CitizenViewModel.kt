@@ -151,7 +151,9 @@ data class IncidentAlert(
     val media: List<IncidentMedia> = emptyList(),
     val createdAtEpochMs: Long = 0,
     /** false = criado neste aparelho e ainda não enviado ao servidor. */
-    val fromServer: Boolean = false
+    val fromServer: Boolean = false,
+    /** true = relato desta pessoa: mostra "Excluir meu relato". */
+    val isOwn: Boolean = false
 ) {
     val distanceLabel: String
         get() = when {
@@ -267,6 +269,7 @@ class CitizenViewModel(
             viewModelScope.launch {
                 try {
                     repository.removeLegacyExamples()
+                    repository.purgeExpired()
                     repository.observeIncidents().collect { saved ->
                         _incidents.clear()
                         _incidents.addAll(saved.mapNotNull(IncidentEntity::toIncidentAlert))
@@ -285,7 +288,10 @@ class CitizenViewModel(
         get() {
             val lat = userLatitude
             val lon = userLongitude
+            val now = System.currentTimeMillis()
             return _incidents.filter { alert ->
+                // Só as últimas 24 h (mesma regra do servidor): passou disso, some até para quem publicou.
+                if (!IncidentRepository.isWithinWindow(alert.createdAtEpochMs, now)) return@filter false
                 val matchesCategory = selectedCategoryFilter == null || alert.category == selectedCategoryFilter
                 val matchesQuery = searchQuery.isBlank() ||
                     alert.title.contains(searchQuery, ignoreCase = true) ||
@@ -514,6 +520,22 @@ class CitizenViewModel(
         }
     }
 
+    /** Exclui um relato da própria pessoa (servidor + aparelho). */
+    fun deleteOwnIncident(incidentId: String) {
+        val repository = incidentRepository ?: return
+        val alert = _incidents.firstOrNull { it.id == incidentId && it.isOwn } ?: return
+        viewModelScope.launch {
+            when (val result = repository.deleteOwn(alert.toEntity())) {
+                is ApiResult.Success -> {
+                    if (selectedIncidentForDetail?.id == incidentId) selectedIncidentForDetail = null
+                    showLocalNotice(result.message ?: "Relato excluído.", NoticeTone.SUCCESS)
+                }
+                is ApiResult.Failure -> incidentActionMessage =
+                    if (result.isUnauthorized) "Entre na sua conta para excluir o relato." else result.message
+            }
+        }
+    }
+
     private fun showLocalNotice(message: String, tone: NoticeTone) {
         localNoticeTone = tone
         localDataNotice = message
@@ -550,7 +572,8 @@ class CitizenViewModel(
             aiSafetyRecommendation = "Este relato não é enviado à polícia. Em perigo, ligue 190.",
             userConfirmed = false,
             createdAtEpochMs = System.currentTimeMillis(),
-            fromServer = false
+            fromServer = false,
+            isOwn = true
         )
         _incidents.add(0, newAlert)
         submitIncident(newAlert, attachments)
@@ -592,7 +615,10 @@ class CitizenViewModel(
 
     /** Relatos com foto ou vídeo, do mais recente ao mais antigo (aba Vídeos). */
     val mediaReports: List<IncidentAlert>
-        get() = _incidents.filter { it.media.isNotEmpty() }
+        get() {
+            val now = System.currentTimeMillis()
+            return _incidents.filter { it.media.isNotEmpty() && IncidentRepository.isWithinWindow(it.createdAtEpochMs, now) }
+        }
 
 }
 
@@ -607,7 +633,7 @@ private fun IncidentAlert.toEntity() = IncidentEntity(
     status.name, authorityAssigned, isAnonymous, mapXFraction, mapYFraction,
     latitude, longitude, aiSafetyRecommendation, userConfirmed,
     media.joinToString("\n") { (if (it.isVideo) "video|" else "image|") + it.url },
-    createdAtEpochMs, fromServer
+    createdAtEpochMs, fromServer, isOwn
 )
 
 private fun parseMedia(raw: String): List<IncidentMedia> = raw.lines().mapNotNull { line ->
@@ -624,7 +650,7 @@ private fun IncidentEntity.toIncidentAlert(): IncidentAlert? {
         distanceMeters, timeAgo, verified, confirmations, commentsCount, sharesCount,
         parsedStatus, authorityAssigned, isAnonymous, mapXFraction, mapYFraction,
         latitude, longitude, aiSafetyRecommendation, userConfirmed, parseMedia(media),
-        createdAtEpochMs, fromServer
+        createdAtEpochMs, fromServer, isOwn
     ).let { alert -> if (createdAtEpochMs > 0) alert.copy(timeAgo = timeAgoLabel(createdAtEpochMs)) else alert }
 }
 
