@@ -29,10 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,8 +76,9 @@ import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
+import com.google.maps.android.clustering.ClusterItem
+import com.google.maps.android.compose.MapsComposeExperimentalApi
+import com.google.maps.android.compose.clustering.Clustering
 import com.google.maps.android.compose.rememberCameraPositionState
 import kotlin.math.roundToInt
 
@@ -90,17 +91,18 @@ private fun centerLatLngForNeighborhood(neighborhood: String): LatLng {
     }
 }
 
-private fun markerHueForCategory(category: IncidentCategory): Float {
-    return when (category) {
-        IncidentCategory.ROUBO_FURTO -> BitmapDescriptorFactory.HUE_RED
-        IncidentCategory.INCENDIO -> BitmapDescriptorFactory.HUE_ORANGE
-        IncidentCategory.ALAGAMENTO -> BitmapDescriptorFactory.HUE_AZURE
-        IncidentCategory.TEMPESTADE -> BitmapDescriptorFactory.HUE_YELLOW
-        IncidentCategory.TRANSITO -> BitmapDescriptorFactory.HUE_VIOLET
-        IncidentCategory.OPERACAO_POLICIAL -> BitmapDescriptorFactory.HUE_BLUE
-        IncidentCategory.UTILIDADE_PUBLICA -> BitmapDescriptorFactory.HUE_GREEN
-    }
-}
+/**
+ * Pedido de câmera para o mapa. [key] muda a cada pedido, para repetir o mesmo ponto
+ * (ex.: tocar duas vezes em "Minha localização").
+ */
+data class MapCameraCommand(
+    val latitude: Double,
+    val longitude: Double,
+    val zoom: Int = 15,
+    /** Fração da altura para subir o ponto: o painel do detalhe cobre a metade de baixo. */
+    val upShift: Double = 0.0,
+    val key: Long = System.nanoTime()
+)
 
 @Composable
 fun CitizenInteractiveMapContainer(
@@ -118,7 +120,9 @@ fun CitizenInteractiveMapContainer(
     /** Mapa de tela inteira (Início): sem card, sem camadas/mancha de calor e sem rótulo de bairro. */
     fullBleed: Boolean = false,
     /** Espaço livre embaixo (ex.: painel recolhido do Início) para o botão de localização não ficar coberto. */
-    controlsBottomPadding: androidx.compose.ui.unit.Dp = 0.dp
+    controlsBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    /** Leva a câmera até um ponto (ex.: "Ver no mapa"). */
+    focus: MapCameraCommand? = null
 ) {
     val isPreview = LocalInspectionMode.current
     val hasGoogleMapsKey = BuildConfig.MAPS_API_KEY.isNotBlank() &&
@@ -126,8 +130,34 @@ fun CitizenInteractiveMapContainer(
 
     var preferCartographicCanvas by remember { mutableStateOf(false) }
 
-    // Filter pins for the active neighborhood so pins are clean and well-spaced
-    val mapIncidents = remember(incidents) { incidents.take(100) }
+    // Câmera: vai até a pessoa na primeira posição e quando ela toca em "Minha localização"
+    // (inclusive na leitura nova do GPS que chega logo depois). Fora isso, não puxa o mapa de volta
+    // enquanto a pessoa olha outro lugar.
+    var camera by remember { mutableStateOf<MapCameraCommand?>(null) }
+    var followUserUntil by remember { mutableLongStateOf(0L) }
+    var hadUserFix by remember { mutableStateOf(false) }
+    LaunchedEffect(userLocationVersion) {
+        if (userLatitude != null && userLongitude != null) {
+            if (!hadUserFix || System.currentTimeMillis() < followUserUntil) {
+                camera = MapCameraCommand(userLatitude, userLongitude)
+            }
+            hadUserFix = true
+        }
+    }
+    LaunchedEffect(focus) {
+        focus?.let {
+            followUserUntil = 0L
+            camera = it
+        }
+    }
+    val centerOnUser: () -> Unit = {
+        followUserUntil = System.currentTimeMillis() + 20_000
+        if (userLatitude != null && userLongitude != null) camera = MapCameraCommand(userLatitude, userLongitude)
+        onCenterOnUser()
+    }
+
+    // Com o agrupamento, o mapa aguenta todos os relatos da janela de 24 h.
+    val mapIncidents = incidents
 
     val mapFrame: @Composable (@Composable () -> Unit) -> Unit = { content ->
         if (fullBleed) {
@@ -151,16 +181,16 @@ fun CitizenInteractiveMapContainer(
                         showHeatmap = showHeatmap,
                         onPinClick = onPinClick,
                         userLatLng = if (userLatitude != null && userLongitude != null) LatLng(userLatitude, userLongitude) else null,
-                        userLocationVersion = userLocationVersion
+                        camera = camera
                     )
                 }
                 !isPreview && !preferCartographicCanvas -> {
                     LiveCartographicWebMapView(
                         neighborhood = neighborhood,
                         incidents = mapIncidents,
-                        showHeatmap = showHeatmap,
                         userLatitude = userLatitude,
                         userLongitude = userLongitude,
+                        camera = camera,
                         onPinClick = onPinClick
                     )
                 }
@@ -207,7 +237,7 @@ fun CitizenInteractiveMapContainer(
                     shadowElevation = 4.dp,
                     modifier = Modifier
                         .size(if (fullBleed) 48.dp else 36.dp)
-                        .clickable(onClickLabel = "Centralizar na minha localização", onClick = onCenterOnUser)
+                        .clickable(onClickLabel = "Centralizar na minha localização", onClick = centerOnUser)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -252,6 +282,15 @@ fun CitizenInteractiveMapContainer(
     }
 }
 
+/** Relato como item do agrupamento do Google Maps. */
+private class IncidentClusterItem(val alert: IncidentAlert) : ClusterItem {
+    override fun getPosition() = LatLng(alert.latitude, alert.longitude)
+    override fun getTitle() = alert.title
+    override fun getSnippet() = "${alert.effectiveBadgeTitle} • ${alert.distanceLabel}"
+    override fun getZIndex(): Float? = null
+}
+
+@OptIn(MapsComposeExperimentalApi::class)
 @Composable
 private fun NativeGoogleMapsSdkView(
     neighborhood: String,
@@ -259,12 +298,11 @@ private fun NativeGoogleMapsSdkView(
     showHeatmap: Boolean,
     onPinClick: (IncidentAlert) -> Unit,
     userLatLng: LatLng?,
-    userLocationVersion: Int
+    camera: MapCameraCommand?
 ) {
-    // Com GPS, o mapa centraliza no usuário; sem GPS, no bairro escolhido.
-    val targetLatLng = userLatLng ?: centerLatLngForNeighborhood(neighborhood)
+    // Com GPS, o mapa abre na pessoa; sem GPS, no bairro escolhido.
     val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(targetLatLng, 15f)
+        position = CameraPosition.fromLatLngZoom(userLatLng ?: centerLatLngForNeighborhood(neighborhood), 15f)
     }
     val context = LocalContext.current
     val showMyLocationDot = context.hasLocationPermission()
@@ -274,12 +312,16 @@ private fun NativeGoogleMapsSdkView(
         MapStyleOptions(if (isDarkTheme) MapStyle.GOOGLE_DARK else MapStyle.GOOGLE_LIGHT)
     }
 
-    LaunchedEffect(neighborhood, userLocationVersion) {
+    LaunchedEffect(camera) {
+        camera ?: return@LaunchedEffect
         cameraPositionState.animate(
-            update = CameraUpdateFactory.newLatLngZoom(targetLatLng, 15f),
+            update = CameraUpdateFactory.newLatLngZoom(LatLng(camera.latitude, camera.longitude), camera.zoom.toFloat()),
             durationMs = 700
         )
     }
+    val clusterItems = remember(incidents) { incidents.map(::IncidentClusterItem) }
+    val clusterBg = if (isDarkTheme) Color(0xFFAFC1FF) else BrandNavyDark
+    val clusterFg = if (isDarkTheme) BrandNavyDark else Color.White
 
     GoogleMap(
         modifier = Modifier.fillMaxSize(),
@@ -298,37 +340,102 @@ private fun NativeGoogleMapsSdkView(
             compassEnabled = true
         )
     ) {
-        incidents.forEach { alert ->
-          // key(id): ao filtrar a lista, cada pino mantém o próprio estado em vez de herdar o de outro alerta.
-          key(alert.id) {
-            val pos = LatLng(alert.latitude, alert.longitude)
-            // Lembrado entre recomposições (antes era recriado a cada recomposição — lint UnrememberedMutableState).
-            val markerState = remember { MarkerState(position = pos) }
-            SideEffect { markerState.position = pos }
-
-            if (showHeatmap) {
+        if (showHeatmap) incidents.forEach { alert ->
+            key(alert.id) {
                 Circle(
-                    center = pos,
+                    center = LatLng(alert.latitude, alert.longitude),
                     radius = 280.0,
                     fillColor = alert.category.badgeColor.copy(alpha = 0.24f),
                     strokeColor = alert.category.badgeColor.copy(alpha = 0.7f),
                     strokeWidth = 3f
                 )
             }
-
-            Marker(
-                state = markerState,
-                title = alert.title,
-                snippet = "${alert.effectiveBadgeTitle} • ${alert.distanceLabel}",
-                icon = BitmapDescriptorFactory.defaultMarker(markerHueForCategory(alert.category)),
-                onClick = {
-                    onPinClick(alert)
-                    false
-                }
-            )
-          }
         }
+        // Pinos próximos viram um grupo com o número (marinho, sem as cores do padrão).
+        Clustering(
+            items = clusterItems,
+            onClusterItemClick = { item ->
+                onPinClick(item.alert)
+                false
+            },
+            clusterContent = { cluster ->
+                Surface(
+                    shape = CircleShape,
+                    color = clusterBg,
+                    border = BorderStroke(3.dp, Color.White),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(cluster.size.toString(), color = clusterFg, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            // Pino pela função da categoria (Guia §2.1: crítico, atenção ou informação; sem verde nem laranja).
+            clusterItemContent = { item ->
+                val closed = item.alert.status == com.example.projetorevisao.ui.viewmodel.IncidentStatus.ENCERRADO
+                Surface(
+                    shape = CircleShape,
+                    color = item.alert.category.badgeColor.copy(alpha = if (closed) 0.5f else 1f),
+                    border = BorderStroke(3.dp, Color.White),
+                    modifier = Modifier.size(26.dp)
+                ) {}
+            }
+        )
     }
+}
+
+/**
+ * Ponte entre o Compose e a página do Leaflet. A página carrega uma vez (por tema); depois disso
+ * pinos, posição da pessoa e câmera mudam por `evaluateJavascript`, sem recarregar os blocos do mapa.
+ * Comandos que chegam antes da página ficar pronta ficam guardados e são aplicados no `onPageFinished`.
+ */
+private class LeafletMapBridge {
+    var webView: WebView? = null
+    private var ready = false
+    private var pinsJson: String = "[]"
+    private var userJs: String? = null
+    private var pendingCamera: String? = null
+
+    fun pageStarted() { ready = false }
+
+    fun pageFinished() {
+        ready = true
+        run("window.rcSetPins && rcSetPins($pinsJson);")
+        userJs?.let(::run)
+        pendingCamera?.let(::run)
+        pendingCamera = null
+    }
+
+    fun setPins(json: String) {
+        if (json == pinsJson && ready) return
+        pinsJson = json
+        if (ready) run("window.rcSetPins && rcSetPins($json);")
+    }
+
+    fun setUser(latitude: Double?, longitude: Double?) {
+        val js = if (latitude != null && longitude != null) "window.rcSetUser && rcSetUser($latitude, $longitude);" else null
+        if (js == userJs) return
+        userJs = js
+        if (ready && js != null) run(js)
+    }
+
+    /** [upShift]: fração da altura para subir o ponto (o painel do detalhe cobre a parte de baixo). */
+    fun center(latitude: Double, longitude: Double, zoom: Int, upShift: Double = 0.0) {
+        val js = "window.rcCenter && rcCenter($latitude, $longitude, $zoom, $upShift);"
+        if (ready) run(js) else pendingCamera = js
+    }
+
+    private fun run(js: String) { webView?.evaluateJavascript(js, null) }
+}
+
+/** Só letras, números, hífen e sublinhado: o id vai para dentro do JavaScript. */
+private fun safeMapId(id: String) = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+
+/** Pinos em JSON para a página. Cor pela função da categoria (crítico, atenção, informação): nada de verde ou laranja. */
+internal fun leafletPinsJson(incidents: List<IncidentAlert>): String = incidents.joinToString(prefix = "[", postfix = "]") { alert ->
+    val hex = String.format("#%06X", alert.category.badgeColor.toArgb() and 0xFFFFFF)
+    val closed = alert.status == com.example.projetorevisao.ui.viewmodel.IncidentStatus.ENCERRADO
+    """{"id":"${safeMapId(alert.id)}","lat":${alert.latitude},"lng":${alert.longitude},"color":"$hex","closed":$closed}"""
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -336,16 +443,14 @@ private fun NativeGoogleMapsSdkView(
 private fun LiveCartographicWebMapView(
     neighborhood: String,
     incidents: List<IncidentAlert>,
-    showHeatmap: Boolean,
-    userLatitude: Double? = null,
-    userLongitude: Double? = null,
+    userLatitude: Double?,
+    userLongitude: Double?,
+    camera: MapCameraCommand?,
     onPinClick: (IncidentAlert) -> Unit = {}
 ) {
-    // Centro: a pessoa (quando o GPS já respondeu); senão, o bairro.
-    val center = if (userLatitude != null && userLongitude != null) LatLng(userLatitude, userLongitude)
-        else centerLatLngForNeighborhood(neighborhood)
     val currentIncidents by rememberUpdatedState(incidents)
     val currentOnPinClick by rememberUpdatedState(onPinClick)
+    val bridge = remember { LeafletMapBridge() }
     // Fundo enquanto os tiles carregam: segue o tema (neutro quente), não um azul fixo.
     val loadingBackgroundHex = String.format("#%06X", MaterialTheme.colorScheme.surfaceContainerHigh.toArgb() and 0xFFFFFF)
     // Blocos do OpenStreetMap no visual do app (tons quentes; no tema escuro, mapa escuro).
@@ -353,33 +458,26 @@ private fun LiveCartographicWebMapView(
     val tileFilter = MapStyle.leafletTileFilter(isDarkTheme)
     val attributionBg = if (isDarkTheme) "rgba(27,26,24,0.8)" else "rgba(246,244,239,0.8)"
     val attributionFg = if (isDarkTheme) "#AFC1FF" else "#1D3B8B"
+    // Grupo de pinos: marinho com texto branco (contraste 15:1), sem as cores verde/amarelo/laranja do plugin.
+    val clusterBg = if (isDarkTheme) "#AFC1FF" else "#0A2540"
+    val clusterFg = if (isDarkTheme) "#0A2540" else "#FFFFFF"
 
-    val markersJs = incidents.joinToString(separator = "\n") { alert ->
-        val hexColor = String.format("#%06X", 0xFFFFFF and alert.category.badgeColor.value.toLong().shr(32).toInt())
-        val safeId = alert.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-        """
-        L.circleMarker([${alert.latitude}, ${alert.longitude}], {
-            radius: 11, color: "#FFFFFF", weight: 3, fillColor: "$hexColor", fillOpacity: 1
-        }).addTo(map).on('click', function () { RcBridge.onPin("$safeId"); });
-        if ($showHeatmap) {
-            L.circle([${alert.latitude}, ${alert.longitude}], {
-                radius: 240,
-                fillColor: "$hexColor",
-                color: "$hexColor",
-                weight: 1,
-                fillOpacity: 0.20
-            }).addTo(map);
-        }
-        """.trimIndent()
+    // Ponto de partida só na montagem: depois disso a câmera muda por comando, sem recarregar a página.
+    val start = remember {
+        if (userLatitude != null && userLongitude != null) LatLng(userLatitude, userLongitude)
+        else centerLatLngForNeighborhood(neighborhood)
     }
 
-    val htmlContent = """
+    val htmlContent = remember(isDarkTheme) {
+        """
         <!DOCTYPE html>
         <html>
         <head>
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
             <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+            <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
             <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+            <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
             <style>
                 html, body { height: 100%; width: 100%; margin: 0; padding: 0; background: $loadingBackgroundHex; }
                 /* Fixado nas bordas (recomendação do Leaflet): altura em % ficava 0 dentro do app. */
@@ -387,6 +485,14 @@ private fun LiveCartographicWebMapView(
                 .leaflet-tile-pane { filter: $tileFilter; }
                 .leaflet-control-attribution { font-size: 10px; background: $attributionBg !important; color: $attributionFg; }
                 .leaflet-control-attribution a { color: $attributionFg; }
+                /* Alvo de toque de 48 px (= 48 dp com o viewport do aparelho); o desenho do pino é menor. */
+                .rc-pin { display: flex; align-items: center; justify-content: center; }
+                .rc-pin span { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #FFFFFF; box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
+                .rc-pin.closed span { opacity: 0.5; }
+                .rc-cluster { display: flex; align-items: center; justify-content: center; }
+                .rc-cluster span { min-width: 34px; height: 34px; padding: 0 6px; box-sizing: border-box; border-radius: 17px; border: 3px solid #FFFFFF;
+                    background: $clusterBg; color: $clusterFg; font: 700 14px sans-serif; display: flex; align-items: center; justify-content: center;
+                    box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
             </style>
         </head>
         <body>
@@ -399,29 +505,41 @@ private fun LiveCartographicWebMapView(
                     el.style.width = window.innerWidth + 'px';
                 }
                 fitMap();
-                var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([${center.latitude}, ${center.longitude}], 14);
+                var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([${start.latitude}, ${start.longitude}], 14);
                 // OpenStreetMap: aberto, sem chave. A licença exige o crédito visível (ODbL).
                 // INTEGRAR: antes da loja, usar a chave do Google Maps (ou um provedor com cota própria);
                 // os servidores do OSM não são para uso pesado de apps.
-                var tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                    maxZoom: 19,
-                    attribution: ''
-                }).addTo(map);
+                L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '' }).addTo(map);
                 // Crédito no topo direito: embaixo ele fica atrás do painel de relatos.
                 L.control.attribution({ position: 'topright', prefix: false }).addAttribution('© OpenStreetMap').addTo(map);
-                var ok = 0, fail = 0;
-                tiles.on('tileload', function () { ok++; });
-                tiles.on('tileerror', function (e) { fail++; console.log('rc-map: bloco falhou ' + (e.tile && e.tile.src)); });
-                setTimeout(function () {
-                    var c = map.getContainer();
-                    console.log('rc-map: blocos ok=' + ok + ' falhas=' + fail + ' container=' + c.clientWidth + 'x' + c.clientHeight + ' janela=' + window.innerWidth + 'x' + window.innerHeight + ' body=' + document.body.clientHeight + ' html=' + document.documentElement.clientHeight + ' pos=' + getComputedStyle(c).position);
-                }, 4000);
-                $markersJs
-                ${if (userLatitude != null && userLongitude != null) """
-                L.circleMarker([$userLatitude, $userLongitude], {
-                    radius: 8, color: "#FFFFFF", weight: 3, fillColor: "#1D3B8B", fillOpacity: 1
-                }).addTo(map);
-                """ else ""}
+
+                // Pinos próximos viram um grupo com o número; tocar no grupo aproxima o mapa.
+                var pins = L.markerClusterGroup ? L.markerClusterGroup({
+                    showCoverageOnHover: false,
+                    maxClusterRadius: 50,
+                    iconCreateFunction: function (c) {
+                        return L.divIcon({ className: 'rc-cluster', html: '<span>' + c.getChildCount() + '</span>', iconSize: [48, 48] });
+                    }
+                }) : L.layerGroup();
+                pins.addTo(map);
+                window.rcSetPins = function (list) {
+                    pins.clearLayers();
+                    list.forEach(function (p) {
+                        var icon = L.divIcon({ className: 'rc-pin' + (p.closed ? ' closed' : ''), html: '<span style="background:' + p.color + '"></span>', iconSize: [48, 48] });
+                        L.marker([p.lat, p.lng], { icon: icon, keyboard: false })
+                            .on('click', function () { RcBridge.onPin(p.id); })
+                            .addTo(pins);
+                    });
+                };
+                var me = null;
+                window.rcSetUser = function (lat, lng) {
+                    if (me) { me.setLatLng([lat, lng]); return; }
+                    me = L.circleMarker([lat, lng], { radius: 8, color: '#FFFFFF', weight: 3, fillColor: '#1D3B8B', fillOpacity: 1, interactive: false }).addTo(map);
+                };
+                window.rcCenter = function (lat, lng, zoom, upShift) {
+                    map.setView([lat, lng], zoom, { animate: true });
+                    if (upShift) map.panBy([0, Math.round(map.getSize().y * upShift)], { animate: true });
+                };
                 // O WebView pode abrir com altura zero (a tela ainda está montando): recalcula o
                 // tamanho quando ele muda, senão o Leaflet não pede nenhum bloco do mapa.
                 window.addEventListener('resize', function () { fitMap(); map.invalidateSize(); });
@@ -429,7 +547,15 @@ private fun LiveCartographicWebMapView(
             </script>
         </body>
         </html>
-    """.trimIndent()
+        """.trimIndent()
+    }
+
+    val pinsJson = remember(incidents) { leafletPinsJson(incidents) }
+    LaunchedEffect(pinsJson) { bridge.setPins(pinsJson) }
+    LaunchedEffect(userLatitude, userLongitude) { bridge.setUser(userLatitude, userLongitude) }
+    LaunchedEffect(camera) {
+        camera?.let { bridge.center(it.latitude, it.longitude, it.zoom, it.upShift) }
+    }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -437,15 +563,19 @@ private fun LiveCartographicWebMapView(
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                bridge.webView = this
                 webViewClient = object : WebViewClient() {
                     override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
-                        if (com.example.projetorevisao.BuildConfig.DEBUG) android.util.Log.d("RcWebMap", "erro ${error.errorCode} ${error.description} em ${request.url}")
+                        if (BuildConfig.DEBUG) android.util.Log.d("RcWebMap", "erro ${error.errorCode} ${error.description} em ${request.url}")
+                    }
+                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        bridge.pageStarted()
                     }
                     override fun onPageFinished(view: WebView, url: String?) {
-                        if (com.example.projetorevisao.BuildConfig.DEBUG) android.util.Log.d("RcWebMap", "pagina carregada, altura=${view.height}")
+                        bridge.pageFinished()
                     }
                 }
-                if (com.example.projetorevisao.BuildConfig.DEBUG) {
+                if (BuildConfig.DEBUG) {
                     // Debug: erros da página do mapa vão para o logcat (tag "RcWebMap").
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
@@ -458,7 +588,7 @@ private fun LiveCartographicWebMapView(
                 addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface
                     fun onPin(id: String) {
-                        post { currentIncidents.firstOrNull { it.id.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' } == id }?.let(currentOnPinClick) }
+                        post { currentIncidents.firstOrNull { safeMapId(it.id) == id }?.let(currentOnPinClick) }
                     }
                 }, "RcBridge")
                 loadDataWithBaseURL("https://unpkg.com", htmlContent, "text/html", "UTF-8", null)
@@ -466,8 +596,7 @@ private fun LiveCartographicWebMapView(
             }
         },
         update = { webView ->
-            // Só recarrega quando o conteúdo do mapa muda. Antes recarregava a cada recomposição
-            // (clima, localização, relatos), e os blocos do mapa nunca terminavam de baixar.
+            // Só recarrega quando o tema muda; pinos e câmera vão pela ponte.
             if (webView.tag != htmlContent) {
                 webView.tag = htmlContent
                 webView.loadDataWithBaseURL("https://unpkg.com", htmlContent, "text/html", "UTF-8", null)

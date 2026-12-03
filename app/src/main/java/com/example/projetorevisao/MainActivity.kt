@@ -43,6 +43,7 @@ import com.example.projetorevisao.data.local.CitizenDatabase
 import com.example.projetorevisao.data.repository.IncidentRepository
 import com.example.projetorevisao.data.repository.PublicSafetyRepository
 import com.example.projetorevisao.data.location.hasLocationPermission
+import com.example.projetorevisao.data.session.AlertRadiusStore
 import com.example.projetorevisao.data.session.SessionManager
 import com.example.projetorevisao.ui.components.rememberUserLocationSync
 import com.example.projetorevisao.ui.screens.LocationPermissionGate
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Precisa vir antes de criar os ViewModels: eles leem a sessão salva.
         SessionManager.init(applicationContext)
+        AlertRadiusStore.init(applicationContext)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { CitizenSPApp(viewModel = citizenViewModel, authViewModel = authViewModel, transitViewModel = transitViewModel) }
@@ -210,7 +212,10 @@ fun CitizenSPApp(
                             onSosClick = { navigateTo("sos") },
                             onOpenReportSheet = { showReportSheet = true },
                             onOpenProfile = { navigateTo("profile") },
-                            onCenterOnUser = refreshUserLocation
+                            // Sem permissão, o botão "Minha localização" abre o pedido (antes não fazia nada).
+                            onCenterOnUser = {
+                                if (context.hasLocationPermission()) refreshUserLocation() else navigateTo("location")
+                            }
                         )
                     }
                     composable("metro") { CitizenMetroScreen(viewModel, transitViewModel) }

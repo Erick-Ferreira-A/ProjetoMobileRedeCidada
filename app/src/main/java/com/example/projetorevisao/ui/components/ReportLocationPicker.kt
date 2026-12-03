@@ -175,3 +175,37 @@ suspend fun reverseGeocode(context: Context, latitude: Double, longitude: Double
     )
     return place.takeIf { it.label.isNotBlank() }
 }
+
+/**
+ * Coordenada de um endereço digitado (busca "Ir para endereço" do Início), limitada à Grande São Paulo.
+ * Null se o aparelho não tiver Geocoder, estiver sem internet, não achar nada ou demorar mais de 5 s.
+ */
+suspend fun geocodeAddress(context: Context, query: String): Pair<Double, Double>? {
+    if (!Geocoder.isPresent() || query.isBlank()) return null
+    val geocoder = Geocoder(context, Locale.forLanguageTag("pt-BR"))
+    // Caixa da Grande São Paulo: "Rua Augusta" não vai parar em outra cidade.
+    val south = -24.01; val west = -46.83; val north = -23.35; val east = -46.36
+    val address: Address? = withTimeoutOrNull(5_000) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine { cont ->
+                    geocoder.getFromLocationName(query, 1, south, west, north, east, object : Geocoder.GeocodeListener {
+                        override fun onGeocode(addresses: MutableList<Address>) { if (cont.isActive) cont.resume(addresses.firstOrNull()) }
+                        override fun onError(errorMessage: String?) { if (cont.isActive) cont.resume(null) }
+                    })
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    @Suppress("DEPRECATION")
+                    geocoder.getFromLocationName(query, 1, south, west, north, east)?.firstOrNull()
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+    if (com.example.projetorevisao.BuildConfig.DEBUG) {
+        android.util.Log.d("RcPicker", "geocoder endereço: ${address?.latitude},${address?.longitude}")
+    }
+    return address?.let { it.latitude to it.longitude }
+}

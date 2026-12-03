@@ -3,6 +3,7 @@ package com.example.projetorevisao.ui.home
 import com.example.projetorevisao.data.remote.RailLine
 import com.example.projetorevisao.ui.theme.RcTone
 import com.example.projetorevisao.ui.viewmodel.IncidentAlert
+import com.example.projetorevisao.ui.viewmodel.IncidentStatus
 
 /**
  * Frase-resumo do Início (TELAS §2.1): responde "está tudo bem no meu caminho agora?".
@@ -15,6 +16,12 @@ const val NEARBY_METERS = 2_000
 
 /** Distância até a qual um alerta crítico vira a frase principal. */
 const val CRITICAL_METERS = 500
+
+/**
+ * Idade máxima de um relato crítico para virar a frase principal. Um assalto relatado há 10 horas
+ * não é "agora": continua no mapa e na lista, mas não pinta o resumo de vermelho.
+ */
+const val CRITICAL_RECENT_MS = 2 * 60 * 60 * 1000L
 
 /** Distância conhecida (o app usa 0 quando não sabe a posição da pessoa). */
 private val IncidentAlert.hasKnownDistance get() = distanceMeters > 0
@@ -36,20 +43,28 @@ fun homeSummary(
     railLines: List<RailLine>,
     loading: Boolean,
     /** A busca de relatos falhou: sem alertas na tela não significa "tudo bem". */
-    alertsUnavailable: Boolean = false
+    alertsUnavailable: Boolean = false,
+    nowEpochMs: Long = System.currentTimeMillis(),
+    /** Sem GPS, "perto de você" seria mentira: o raio conta do centro da cidade. */
+    nearLabel: String = "perto de você"
 ): HomeSummary {
-    val critical = alerts
-        .filter { it.category.tone == RcTone.CRITICAL && it.hasKnownDistance && it.distanceMeters <= CRITICAL_METERS }
+    // "Não está mais acontecendo" (encerrado pelo autor) não pede atenção.
+    val active = alerts.filter { it.status != IncidentStatus.ENCERRADO }
+    val critical = active
+        .filter {
+            it.category.tone == RcTone.CRITICAL && it.hasKnownDistance && it.distanceMeters <= CRITICAL_METERS &&
+                it.createdAtEpochMs > 0 && nowEpochMs - it.createdAtEpochMs <= CRITICAL_RECENT_MS
+        }
         .minByOrNull { it.distanceMeters }
     if (critical != null) {
         return HomeSummary("Cuidado perto de ${streetOf(critical.address)} agora.", RcTone.CRITICAL)
     }
 
-    val nearby = alerts.count { it.isNearby() }
+    val nearby = active.count { it.isNearby() }
     val railProblems = railLines.filterNot { it.normal }
     return when {
-        nearby == 1 && railProblems.isEmpty() -> HomeSummary("Atenção a 1 ponto perto de você.", RcTone.WARNING)
-        nearby > 1 && railProblems.isEmpty() -> HomeSummary("Atenção a $nearby pontos perto de você.", RcTone.WARNING)
+        nearby == 1 && railProblems.isEmpty() -> HomeSummary("Atenção a 1 ponto $nearLabel.", RcTone.WARNING)
+        nearby > 1 && railProblems.isEmpty() -> HomeSummary("Atenção a $nearby pontos $nearLabel.", RcTone.WARNING)
         nearby == 0 && railProblems.size == 1 -> HomeSummary("${railProblems[0].line}: ${railProblems[0].situation.lowercase()}.", RcTone.WARNING)
         nearby == 0 && railProblems.size > 1 -> HomeSummary("${railProblems.size} linhas de trem e metrô com problema.", RcTone.WARNING)
         nearby > 0 -> HomeSummary("Atenção a $nearby ${if (nearby == 1) "ponto" else "pontos"} e ao transporte.", RcTone.WARNING)

@@ -17,11 +17,12 @@ class HomeSummaryTest {
         distance: Int,
         address: String = "Rua Teodoro Sampaio, 2100 - Pinheiros",
         confirmations: Int = 1,
-        createdAt: Long = 0
+        createdAt: Long = 0,
+        status: IncidentStatus = IncidentStatus.REPORTADO
     ) = IncidentAlert(
         id = id, category = category, title = "t", description = "d", address = address,
         neighborhood = "Pinheiros", distanceMeters = distance, timeAgo = "agora", verified = false,
-        confirmations = confirmations, commentsCount = 0, sharesCount = 0, status = IncidentStatus.REPORTADO,
+        confirmations = confirmations, commentsCount = 0, sharesCount = 0, status = status,
         authorityAssigned = "", isAnonymous = true, mapXFraction = 0f, mapYFraction = 0f,
         aiSafetyRecommendation = "", createdAtEpochMs = createdAt
     )
@@ -50,11 +51,14 @@ class HomeSummaryTest {
         assertTrue(s.text.startsWith("Verificando"))
     }
 
+    private val now = 1_800_000_000_000L
+    private val tenMinutesAgo = now - 10 * 60 * 1000L
+
     @Test
     fun criticalWithin500m_namesTheStreet() {
         val s = homeSummary(
-            listOf(alert("a", IncidentCategory.ROUBO_FURTO, 320, "Av. Carlos Caldeira Filho, 1200 - Capão Redondo")),
-            emptyList(), loading = false
+            listOf(alert("a", IncidentCategory.ROUBO_FURTO, 320, "Av. Carlos Caldeira Filho, 1200 - Capão Redondo", createdAt = tenMinutesAgo)),
+            emptyList(), loading = false, nowEpochMs = now
         )
         assertEquals("Cuidado perto de Av. Carlos Caldeira Filho agora.", s.text)
         assertEquals(RcTone.CRITICAL, s.tone)
@@ -113,5 +117,34 @@ class HomeSummaryTest {
         assertEquals("Praça da Sé", streetOf("Praça da Sé"))
         assertEquals("a região", streetOf(""))
         assertEquals("Conjunto Habitacional Instituto Adventista", streetOf("Próximo a Conjunto Habitacional Instituto Adventista"))
+    }
+
+    @Test
+    fun oldCritical_isNotCalledAgora() {
+        val fiveHoursAgo = now - 5 * 60 * 60 * 1000L
+        val s = homeSummary(
+            listOf(alert("a", IncidentCategory.ROUBO_FURTO, 320, createdAt = fiveHoursAgo)),
+            emptyList(), loading = false, nowEpochMs = now
+        )
+        assertEquals(RcTone.WARNING, s.tone)
+        assertEquals("Atenção a 1 ponto perto de você.", s.text)
+    }
+
+    @Test
+    fun closedReports_doNotAskForAttention() {
+        val s = homeSummary(
+            listOf(alert("a", IncidentCategory.ROUBO_FURTO, 320, createdAt = tenMinutesAgo, status = IncidentStatus.ENCERRADO)),
+            emptyList(), loading = false, nowEpochMs = now
+        )
+        assertEquals("Seu caminho está tranquilo agora.", s.text)
+    }
+
+    @Test
+    fun withoutGps_doesNotSayNearYou() {
+        val s = homeSummary(
+            listOf(alert("a", IncidentCategory.TRANSITO, 0)),
+            emptyList(), loading = false, nearLabel = "na região"
+        )
+        assertEquals("Atenção a 1 ponto na região.", s.text)
     }
 }

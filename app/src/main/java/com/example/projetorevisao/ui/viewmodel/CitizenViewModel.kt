@@ -22,6 +22,7 @@ import com.example.projetorevisao.data.remote.Guardian
 import com.example.projetorevisao.data.remote.SosApi
 import com.example.projetorevisao.data.repository.IncidentRepository
 import com.example.projetorevisao.data.repository.SubmitOutcome
+import com.example.projetorevisao.data.session.AlertRadiusStore
 import com.example.projetorevisao.data.session.SessionManager
 import com.example.projetorevisao.data.repository.PublicSafetyRepository
 import com.example.projetorevisao.data.remote.ExternalApiConnectionStatus
@@ -36,6 +37,8 @@ import com.example.projetorevisao.ui.theme.BrandBlueHero
 import com.example.projetorevisao.ui.theme.BrandOrange
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
 
 enum class IncidentCategory(
@@ -117,6 +120,10 @@ fun timeAgoLabel(createdAtMs: Long, nowMs: Long = System.currentTimeMillis()): S
         else -> "há ${minutes / (24 * 60)} dias"
     }
 }
+
+/** Centro de São Paulo (Sé): onde o mapa abre e de onde o raio conta enquanto não há GPS. */
+const val CITY_CENTER_LATITUDE = -23.5505
+const val CITY_CENTER_LONGITUDE = -46.6333
 
 /** Distância em metros entre dois pontos (fórmula de haversine). */
 fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Int {
@@ -431,6 +438,35 @@ class CitizenViewModel(
     init {
         refreshPublicApis()
     }
+
+    // --- Raio de alerta (um só para Mapa e Vídeos; salvo no perfil quando há conta) ---
+    var alertRadiusKm by mutableIntStateOf(AlertRadiusStore.radiusKm.value)
+        private set
+
+    init {
+        viewModelScope.launch { AlertRadiusStore.radiusKm.collect { alertRadiusKm = it } }
+        // Ao abrir logado ou ao entrar: traz o raio do perfil (ou envia a escolha feita sem internet).
+        viewModelScope.launch {
+            SessionManager.session.map { it?.userId }.distinctUntilChanged().collect { userId ->
+                if (userId != null) {
+                    try { AlertRadiusStore.sync() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    fun setAlertRadius(km: Int) {
+        viewModelScope.launch { AlertRadiusStore.set(km) }
+    }
+
+    /** Com GPS, a distância conta de onde a pessoa está; sem GPS, do centro de São Paulo (onde o mapa abre). */
+    val hasUserLocation: Boolean get() = userLatitude != null && userLongitude != null
+
+    fun distanceFromReference(alert: IncidentAlert): Int =
+        distanceMeters(userLatitude ?: CITY_CENTER_LATITUDE, userLongitude ?: CITY_CENTER_LONGITUDE, alert.latitude, alert.longitude)
+
+    fun isWithinRadius(alert: IncidentAlert, radiusKm: Int = alertRadiusKm): Boolean =
+        distanceFromReference(alert) <= radiusKm * 1000
 
     init {
         // Guardiões pertencem à conta: carrega ao entrar e limpa ao sair.

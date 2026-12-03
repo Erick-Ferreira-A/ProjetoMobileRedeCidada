@@ -41,6 +41,18 @@ import com.example.projetorevisao.ui.home.streetOf
 import com.example.projetorevisao.ui.theme.RcSpacing
 import com.example.projetorevisao.ui.theme.RcTone
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.ImeAction
+import com.example.projetorevisao.data.session.AlertRadiusOptionsKm
+import com.example.projetorevisao.data.session.DEFAULT_ALERT_RADIUS_KM
+import com.example.projetorevisao.ui.components.MapCameraCommand
+import com.example.projetorevisao.ui.components.geocodeAddress
 import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -119,9 +131,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import com.example.projetorevisao.ui.viewmodel.rememberCitizenViewModel
 
-/** Raios de alerta oferecidos (km). */
-private val RadiusOptionsKm = listOf(1, 2, 5)
-private const val DefaultRadiusKm = 2
 
 /** Altura do painel recolhido: alça + resumo + clima. O resto da tela é mapa. */
 private val SheetPeekHeight = 124.dp
@@ -146,15 +155,24 @@ fun CitizenHomeScreen(
     val selectedIncident = viewModel.selectedIncidentForDetail
     val snackbar = remember { SnackbarHostState() }
 
-    var radiusKm by rememberSaveable { mutableIntStateOf(DefaultRadiusKm) }
+    // Raio único do app (Mapa e Vídeos), salvo no perfil: vale em qualquer aparelho com a mesma conta.
+    val radiusKm = viewModel.alertRadiusKm
+    val hasUserLocation = viewModel.hasUserLocation
     var selectedCategoryNames by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val selectedCategories = selectedCategoryNames.mapNotNull { name -> IncidentCategory.entries.find { it.name == name } }.toSet()
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    // A busca tem dois usos separados: filtrar relatos por texto ou levar o mapa até um endereço.
+    var searchAddressMode by rememberSaveable { mutableStateOf(false) }
+    var addressQuery by rememberSaveable { mutableStateOf("") }
+    var addressSearching by remember { mutableStateOf(false) }
+    var mapFocus by remember { mutableStateOf<MapCameraCommand?>(null) }
+    val scope = rememberCoroutineScope()
 
     val now = System.currentTimeMillis()
+    // Sem GPS o raio conta do centro de São Paulo (antes, sem GPS, qualquer raio mostrava tudo).
     fun matches(alert: IncidentAlert, categories: Set<IncidentCategory>, radius: Int) =
-        (alert.distanceMeters <= 0 || alert.distanceMeters <= radius * 1000) &&
+        viewModel.isWithinRadius(alert, radius) &&
             (categories.isEmpty() || alert.category in categories)
 
     val visibleAlerts = viewModel.incidents
@@ -163,9 +181,12 @@ fun CitizenHomeScreen(
     val summary = homeSummary(
         visibleAlerts, emptyList(),
         loading = viewModel.isRefreshingApis && visibleAlerts.isEmpty(),
-        alertsUnavailable = viewModel.incidentsSyncFailed
+        alertsUnavailable = viewModel.incidentsSyncFailed,
+        nowEpochMs = now,
+        nearLabel = if (hasUserLocation) "perto de você" else "no centro de SP"
     )
-    val activeFilterCount = selectedCategories.size + if (radiusKm != DefaultRadiusKm) 1 else 0
+    val activeFilterCount = selectedCategories.size + if (radiusKm != DEFAULT_ALERT_RADIUS_KM) 1 else 0
+    val radiusPlace = if (hasUserLocation) "" else " do centro"
 
     // Avisos do app (relato enviado, erro...) aparecem como snackbar, sem empurrar o mapa.
     val notice = viewModel.incidentActionMessage ?: viewModel.userNotice
@@ -194,6 +215,17 @@ fun CitizenHomeScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
         sheetContent = {
+          // Puxar para baixo no painel recolhido atualiza relatos e clima. Com o painel aberto,
+          // o mesmo gesto recolhe o painel (comportamento esperado de um painel arrastável).
+          val pullState = rememberPullToRefreshState()
+          Box(
+              Modifier.pullToRefresh(
+                  isRefreshing = viewModel.isRefreshingApis,
+                  state = pullState,
+                  enabled = scaffoldState.bottomSheetState.currentValue == SheetValue.PartiallyExpanded,
+                  onRefresh = viewModel::refreshPublicApis
+              )
+          ) {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(start = RcSpacing.md, end = RcSpacing.md, bottom = RcSpacing.xl),
@@ -214,9 +246,9 @@ fun CitizenHomeScreen(
                             WeatherLine(viewModel.weatherTelemetry, viewModel.isRefreshingApis)
                             Text(
                                 text = when (visibleAlerts.size) {
-                                    0 -> "  ·  raio de $radiusKm km"
-                                    1 -> "  ·  1 relato em $radiusKm km"
-                                    else -> "  ·  ${visibleAlerts.size} relatos em $radiusKm km"
+                                    0 -> "  ·  raio de $radiusKm km$radiusPlace"
+                                    1 -> "  ·  1 relato em $radiusKm km$radiusPlace"
+                                    else -> "  ·  ${visibleAlerts.size} relatos em $radiusKm km$radiusPlace"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -259,8 +291,8 @@ fun CitizenHomeScreen(
                         isEmpty = visibleAlerts.isEmpty(),
                         filtering = selectedCategories.isNotEmpty() || viewModel.searchQuery.isNotBlank(),
                         radiusKm = radiusKm,
-                        canGrow = radiusKm < RadiusOptionsKm.last(),
-                        onGrowRadius = { radiusKm = RadiusOptionsKm.first { it > radiusKm } },
+                        canGrow = radiusKm < AlertRadiusOptionsKm.last(),
+                        onGrowRadius = { viewModel.setAlertRadius(AlertRadiusOptionsKm.first { it > radiusKm }) },
                         onClearFilter = {
                             selectedCategoryNames = emptyList()
                             viewModel.updateSearchQuery("")
@@ -269,6 +301,12 @@ fun CitizenHomeScreen(
                     )
                 }
             }
+            PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = viewModel.isRefreshingApis,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+          }
         }
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -285,6 +323,7 @@ fun CitizenHomeScreen(
                 userLocationVersion = viewModel.userLocationVersion,
                 fullBleed = true,
                 controlsBottomPadding = SheetPeekHeight,
+                focus = mapFocus,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -307,7 +346,7 @@ fun CitizenHomeScreen(
                         label = null,
                         icon = CitizenIcons.Search,
                         highlighted = showSearch,
-                        contentDescription = if (showSearch) "Fechar busca" else "Buscar relatos",
+                        contentDescription = if (showSearch) "Fechar busca" else "Buscar relatos ou endereço",
                         onClick = {
                             showSearch = !showSearch
                             if (!showSearch) viewModel.updateSearchQuery("")
@@ -321,14 +360,61 @@ fun CitizenHomeScreen(
                         shadowElevation = 4.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        OutlinedTextField(
-                            value = viewModel.searchQuery,
-                            onValueChange = { viewModel.updateSearchQuery(it) },
-                            placeholder = { Text("Rua, estação ou tipo de relato") },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Column(Modifier.padding(RcSpacing.xs), verticalArrangement = Arrangement.spacedBy(RcSpacing.xs)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(RcSpacing.xs)) {
+                                RcFilterChip("Nos relatos", selected = !searchAddressMode, onClick = { searchAddressMode = false })
+                                RcFilterChip("Ir para endereço", selected = searchAddressMode, onClick = {
+                                    searchAddressMode = true
+                                    viewModel.updateSearchQuery("") // o endereço não filtra a lista
+                                })
+                            }
+                            if (!searchAddressMode) {
+                                OutlinedTextField(
+                                    value = viewModel.searchQuery,
+                                    onValueChange = { viewModel.updateSearchQuery(it) },
+                                    placeholder = { Text("Palavra do relato (ex.: alagamento)") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                val goToAddress: () -> Unit = {
+                                    val query = addressQuery.trim()
+                                    if (query.length >= 3 && !addressSearching) {
+                                        addressSearching = true
+                                        scope.launch {
+                                            val found = geocodeAddress(context, query)
+                                            addressSearching = false
+                                            if (found != null) {
+                                                mapFocus = MapCameraCommand(found.first, found.second, zoom = 16)
+                                                showSearch = false
+                                            } else {
+                                                snackbar.showSnackbar("Não achei esse endereço. Tente com rua e bairro.")
+                                            }
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = addressQuery,
+                                    onValueChange = { addressQuery = it },
+                                    placeholder = { Text("Rua e bairro, ou estação") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { goToAddress() }),
+                                    trailingIcon = {
+                                        if (addressSearching) {
+                                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            IconButton(onClick = goToAddress) {
+                                                Icon(CitizenIcons.Search, contentDescription = "Ir para o endereço")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -339,10 +425,12 @@ fun CitizenHomeScreen(
         HomeFiltersSheet(
             initialCategories = selectedCategories,
             initialRadiusKm = radiusKm,
+            hasUserLocation = hasUserLocation,
+            isLoggedIn = viewModel.isLoggedIn,
             previewCount = { categories, radius -> viewModel.incidents.count { matches(it, categories, radius) } },
             onApply = { categories, radius ->
                 selectedCategoryNames = categories.map { it.name }
-                radiusKm = radius
+                if (radius != radiusKm) viewModel.setAlertRadius(radius)
                 showFilters = false
             },
             onDismiss = { showFilters = false }
@@ -373,7 +461,11 @@ fun CitizenHomeScreen(
 
     // "Ver no mapa" (Vídeos, Meus relatos): abre aqui o relato pedido.
     LaunchedEffect(viewModel.focusIncidentOnHome) {
-        viewModel.consumeHomeFocus()?.let { viewModel.openIncidentDetail(it) }
+        viewModel.consumeHomeFocus()?.let { incident ->
+            // Centraliza o pino um pouco acima do meio: o detalhe cobre a parte de baixo da tela.
+            mapFocus = MapCameraCommand(incident.latitude, incident.longitude, zoom = 16, upShift = 0.22)
+            viewModel.openIncidentDetail(incident)
+        }
     }
 }
 
@@ -445,6 +537,8 @@ private fun WeatherLine(weather: WeatherSafetyTelemetry, refreshing: Boolean) {
 private fun HomeFiltersSheet(
     initialCategories: Set<IncidentCategory>,
     initialRadiusKm: Int,
+    hasUserLocation: Boolean,
+    isLoggedIn: Boolean,
     previewCount: (Set<IncidentCategory>, Int) -> Int,
     onApply: (Set<IncidentCategory>, Int) -> Unit,
     onDismiss: () -> Unit
@@ -480,15 +574,26 @@ private fun HomeFiltersSheet(
                 }
             }
 
-            Text("Raio a partir de você", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (hasUserLocation) "Raio a partir de você" else "Raio a partir do centro de SP (sem localização)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(RcSpacing.xs)) {
-                RadiusOptionsKm.forEach { km -> RcFilterChip("$km km", selected = radius == km, onClick = { radius = km }) }
+                AlertRadiusOptionsKm.forEach { km -> RcFilterChip("$km km", selected = radius == km, onClick = { radius = km }) }
             }
+
+            Text(
+                if (isLoggedIn) "O raio vale também para os Vídeos e fica salvo na sua conta."
+                else "O raio vale também para os Vídeos. Com conta, ele fica salvo para outros aparelhos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = RcSpacing.xs)) {
                 RcTextButton("Limpar", onClick = {
                     categories = emptySet()
-                    radius = DefaultRadiusKm
+                    radius = DEFAULT_ALERT_RADIUS_KM
                 })
                 Spacer(Modifier.width(RcSpacing.xs))
                 RcPrimaryButton(

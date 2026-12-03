@@ -93,8 +93,10 @@ fun CitizenReelsScreen(
     onSosClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    // Mesmo raio do Mapa (escolhido em Filtros e salvo no perfil).
+    val radiusKm = viewModel.alertRadiusKm
     val items = viewModel.incidents
-        .filter { it.media.isNotEmpty() }
+        .filter { it.media.isNotEmpty() && viewModel.isWithinRadius(it, radiusKm) }
         .sortedByDescending { it.createdAtEpochMs }
         .flatMap { incident -> incident.media.mapIndexed { i, m -> ReelItem(incident, m, i, incident.media.size) } }
     var muted by rememberSaveable { mutableStateOf(true) }
@@ -108,7 +110,7 @@ fun CitizenReelsScreen(
         when {
             items.isEmpty() && viewModel.isRefreshingApis -> ReelsLoading()
             items.isEmpty() && viewModel.incidentsSyncFailed -> ReelsNetworkError(onRetry = viewModel::refreshPublicApis)
-            items.isEmpty() -> ReelsEmpty(onOpenReportSheet)
+            items.isEmpty() -> ReelsEmpty(radiusKm, viewModel.hasUserLocation, onOpenReportSheet)
             else -> {
                 val pager = rememberPagerState { items.size + 1 } // +1: página de fim do feed
                 VerticalPager(
@@ -118,7 +120,7 @@ fun CitizenReelsScreen(
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
                     if (page >= items.size) {
-                        ReelsEnd(onOpenReportSheet)
+                        ReelsEnd(radiusKm, onOpenReportSheet)
                     } else {
                         val item = items[page]
                         ReelPage(
@@ -527,7 +529,7 @@ private fun ReelsNetworkError(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun ReelsEnd(onOpenReportSheet: () -> Unit) {
+private fun ReelsEnd(radiusKm: Int, onOpenReportSheet: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -540,7 +542,7 @@ private fun ReelsEnd(onOpenReportSheet: () -> Unit) {
         Text("Você viu tudo perto de você.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Aqui ficam só as fotos e vídeos das últimas 24 h. Quando alguém publicar algo novo, aparece neste feed.",
+            "Aqui ficam só as fotos e vídeos das últimas 24 h, a até $radiusKm km (o raio do Mapa). Quando alguém publicar algo novo, aparece neste feed.",
             style = MaterialTheme.typography.bodyMedium,
             color = OnMediaMuted,
             textAlign = TextAlign.Center
@@ -551,7 +553,7 @@ private fun ReelsEnd(onOpenReportSheet: () -> Unit) {
 }
 
 @Composable
-private fun ReelsEmpty(onOpenReportSheet: () -> Unit) {
+private fun ReelsEmpty(radiusKm: Int, hasUserLocation: Boolean, onOpenReportSheet: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -561,10 +563,12 @@ private fun ReelsEmpty(onOpenReportSheet: () -> Unit) {
     ) {
         Icon(CitizenIcons.Reels, contentDescription = null, tint = OnMedia, modifier = Modifier.size(48.dp))
         Spacer(Modifier.height(16.dp))
-        Text("Nenhuma foto ou vídeo nas últimas 24 h.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
+        Text("Nenhuma foto ou vídeo a até $radiusKm km nas últimas 24 h.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Relatos com foto ou vídeo aparecem aqui, um por vez, em tela cheia.",
+            "Relatos com foto ou vídeo aparecem aqui, um por vez, em tela cheia. " +
+                (if (hasUserLocation) "Para ver mais longe, aumente o raio em Início › Filtros."
+                else "Sem localização, o raio conta do centro de São Paulo. Para ver mais longe, aumente o raio em Início › Filtros."),
             style = MaterialTheme.typography.bodyMedium,
             color = OnMediaMuted,
             textAlign = TextAlign.Center
