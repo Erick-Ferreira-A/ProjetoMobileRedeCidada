@@ -97,8 +97,6 @@ server/
     │   │   └── routes/
     │   │       ├── AuthRoutes.kt       # Autenticação e perfil
     │   │       ├── IncidentRoutes.kt   # Relatos comunitários e confirmações
-    │   │       ├── TelemetryRoutes.kt  # Clima, alagamentos e distrito policial
-    │   │       ├── MobilityRoutes.kt   # Metrô SP e rotas monitoradas
     │   │       ├── ReelRoutes.kt       # Vídeos orientativos de segurança
     │   │       ├── SosRoutes.kt        # Protocolos de emergência SOS e guardiões
     │   │       └── IntegrationRoutes.kt # Healthcheck e catálogo de APIs
@@ -156,22 +154,12 @@ Resposta de login, cadastro e refresh: `{"accessToken", "refreshToken", "tokenTy
 | `GET` | `/api/v1/incidents` | Lista ocorrências registradas | Query params opcionais: `neighborhood`, `category`, `query` |
 | `POST` | `/api/v1/incidents` 🔒 | Registra novo relato comunitário | `{"category": "ROUBO_FURTO", "title": "...", "description": "...", "address": "...", "neighborhood": "...", "isAnonymous": true}` |
 | `GET` | `/api/v1/incidents/{id}` | Detalhes de um relato específico | Path param: `id` (ex: `inc-1`) |
-| `POST` | `/api/v1/incidents/{id}/confirm` 🔒 | Confirma a ocorrência comunitária | Incrementa confirmações e atualiza a Pontuação de Confiança do usuário |
+| `POST` | `/api/v1/incidents/{id}/confirm` 🔒 | Confirma a ocorrência comunitária | Liga/desliga a confirmação "Eu também vi" do usuário |
 | `POST` | `/api/v1/incidents/{id}/comments` 🔒 | Adiciona um comentário à ocorrência | `{"content": "Confirmo presença de viatura", "isAnonymous": false}` |
 
-### 3. Telemetria Urbana e Clima (`/api/v1/telemetry`)
+### 3–4. Telemetria e Mobilidade (removidas em 03/12/2026)
 
-| Método | Endpoint | Descrição | Payload / Parâmetros |
-|---|---|---|---|
-| `GET` | `/api/v1/telemetry/weather` | Clima, precipitação e alagamento CGE | Query param: `neighborhood` |
-| `GET` | `/api/v1/telemetry/district` | Dados do Distrito Policial (SSP-SP) e Smart Sampa | Query param: `neighborhood` |
-
-### 4. Mobilidade e Transporte (`/api/v1/mobility`)
-
-| Método | Endpoint | Descrição | Payload / Parâmetros |
-|---|---|---|---|
-| `GET` | `/api/v1/mobility/metro` | Status operacional em tempo real (L1, L2, L3, L4, L5, L15) | Retorna operadora, frota, lotação e policiamento ativo |
-| `GET` | `/api/v1/mobility/routes` | Rotas de pedestres monitoradas e iluminadas | Retorna pontuação de segurança, iluminação % e câmeras |
+As rotas `/api/v1/telemetry/*`, `/api/v1/mobility/*` e `/api/v1/integrations/catalog` devolviam números fixos (clima, distrito policial, Metrô, rotas "seguras") e foram removidas por exigência da política da Google Play (declarações enganosas). Mobilidade real fica em `/api/v1/transit/*` (SPTrans Olho Vivo e ARTESP).
 
 ### 5. Vídeos de Segurança (`/api/v1/reels`)
 
@@ -194,7 +182,6 @@ Resposta de login, cadastro e refresh: `{"accessToken", "refreshToken", "tokenTy
 | Método | Endpoint | Descrição | Payload / Parâmetros |
 |---|---|---|---|
 | `GET` | `/api/v1/integrations/health` | Healthcheck do servidor | Retorna `status: UP`, uptime em segundos e timestamp |
-| `GET` | `/api/v1/integrations/catalog` | Status de conexões externas | Open-Meteo, INMET, CGE-SP, Overpass/OSM e Metrô SP |
 
 ---
 

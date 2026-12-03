@@ -139,8 +139,6 @@ fun Application.module(transitService: TransitService = TransitService()) {
         legalRoutes(authRepository)
         incidentRoutes(repository, mediaRepository, moderationRepository)
         adminRoutes(moderationRepository)
-        telemetryRoutes(repository)
-        mobilityRoutes(repository)
         reelRoutes(repository)
         sosRoutes(repository)
         integrationRoutes(repository)

@@ -36,4 +36,28 @@ class ProfileRulesTest {
         assertEquals(RcTone.WARNING, trustLevelOf(600).tone)
         assertEquals(RcTone.CRITICAL, trustLevelOf(200).tone)
     }
+
+    /** Simula a digitação dígito a dígito com o cursor no fim, como no celular. */
+    private fun typeMasked(digits: String, format: (String) -> String): Pair<String, Int> {
+        var text = ""
+        var cursor = 0
+        for (d in digits) {
+            val typed = text.substring(0, cursor) + d + text.substring(cursor)
+            val digitsBefore = typed.take(cursor + 1).count(Char::isDigit)
+            text = format(typed)
+            cursor = cursorAfterDigits(text, digitsBefore)
+        }
+        return text to cursor
+    }
+
+    @Test
+    fun masks_keepDigitsInOrderAndCursorAtEnd() {
+        // Bug do Figma (03/12/2026): ao digitar a data e o CEP, os caracteres trocavam de lugar.
+        assertEquals("13/04/2000" to 10, typeMasked("13042000", ::formatBirthDate))
+        assertEquals("05858-010" to 9, typeMasked("05858010", ::formatCep))
+        assertEquals("(11) 98765-4321" to 15, typeMasked("11987654321", ::formatPhone))
+        assertEquals(2, cursorAfterDigits("13/04", 2))
+        assertEquals(4, cursorAfterDigits("13/04", 3))
+        assertEquals(0, cursorAfterDigits("13/04", 0))
+    }
 }

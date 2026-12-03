@@ -20,6 +20,7 @@ import java.util.Base64
  * - `SEED_DEMO_DATA` (padrão `true` fora de produção): cria usuário e dados de demonstração.
  * - `DATABASE_URL`: banco Postgres (obrigatória). `DB_POOL_SIZE` e `MIGRATE_FROM_SQLITE` são opcionais.
  * - `MEDIA_DIR`: pasta das fotos/vídeos dos relatos (padrão `uploads`).
+ * - `INCIDENT_WINDOW_HOURS` (padrão 24): só relatos mais novos que isso aparecem no mapa, na lista e nos vídeos.
  * - `SPTRANS_TOKEN`: token da API Olho Vivo (ônibus municipais). Sem ele, as rotas de ônibus respondem 503.
  * - `ARTESP_API_KEY`: chave da API Trilhos (status das linhas concedidas). Sem ela, a rota de trilhos responde 503.
  *
@@ -52,6 +53,9 @@ object AppConfig {
 
     val corsAllowedHosts: List<String> =
         env("CORS_ALLOWED_HOSTS")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+
+    /** Janela de exibição dos relatos (decisão de 03/12/2026: só as últimas 24 h). Os antigos ficam no banco. */
+    val incidentWindowHours: Int = env("INCIDENT_WINDOW_HOURS")?.toIntOrNull()?.takeIf { it > 0 } ?: 24
 
     val seedDemoData: Boolean = env("SEED_DEMO_DATA")?.toBooleanStrictOrNull() ?: !isProduction
 

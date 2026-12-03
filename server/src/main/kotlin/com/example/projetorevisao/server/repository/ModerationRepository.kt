@@ -113,6 +113,14 @@ class ModerationRepository(private val mediaRepository: MediaRepository = MediaR
         }
     }
 
+    /** O próprio autor apaga o relato (com anexos, comentários e confirmações). */
+    fun deleteOwnIncident(userId: String, incidentId: String): OwnDeleteResult {
+        val reporter = DatabaseFactory.getConnection().use { conn -> reporterOf(conn, incidentId) }
+            ?: return OwnDeleteResult.NOT_FOUND
+        if (reporter != userId) return OwnDeleteResult.NOT_AUTHOR
+        return if (removeIncident(incidentId)) OwnDeleteResult.DELETED else OwnDeleteResult.NOT_FOUND
+    }
+
     /** A moderação decidiu manter: o relato volta a aparecer e novas denúncias não o escondem mais sozinhas. */
     fun keepIncident(incidentId: String): Boolean {
         DatabaseFactory.getConnection().use { conn ->
@@ -130,3 +138,5 @@ class ModerationRepository(private val mediaRepository: MediaRepository = MediaR
             st.executeQuery().use { rs -> if (rs.next()) rs.getString(1).orEmpty() else null }
         }
 }
+
+enum class OwnDeleteResult { DELETED, NOT_FOUND, NOT_AUTHOR }

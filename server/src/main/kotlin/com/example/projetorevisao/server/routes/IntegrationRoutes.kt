@@ -31,10 +31,5 @@ fun Route.integrationRoutes(repository: ServerRepository) {
 
             call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = status))
         }
-
-        get("/catalog") {
-            val catalog = repository.getIntegratedApisCatalog()
-            call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = catalog))
-        }
     }
 }

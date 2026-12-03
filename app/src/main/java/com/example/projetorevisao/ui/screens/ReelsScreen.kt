@@ -148,7 +148,8 @@ fun CitizenReelsScreen(
             onShare = { context.shareReel(selectedIncident) },
             actionMessage = viewModel.incidentActionMessage,
             onReport = { reason, details, done -> viewModel.reportIncident(selectedIncident.id, reason, details, done) },
-            onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) }
+            onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) },
+            onDeleteOwn = { viewModel.deleteOwnIncident(selectedIncident.id) }
         )
     }
 }
@@ -165,7 +166,7 @@ private fun ReelsTopBar(onSosClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text("Vídeos", style = MaterialTheme.typography.titleLarge, color = OnMedia)
-            Text("Relatos recentes da comunidade", style = MaterialTheme.typography.bodySmall, color = OnMediaMuted)
+            Text("Relatos da comunidade · últimas 24 h", style = MaterialTheme.typography.bodySmall, color = OnMediaMuted)
         }
         GlassPill(text = "SOS", description = "Emergência, abrir tela de SOS", icon = CitizenIcons.Shield, onClick = onSosClick)
     }
@@ -529,7 +530,7 @@ private fun ReelsEnd(onOpenReportSheet: () -> Unit) {
         Text("Você viu tudo perto de você.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Quando alguém publicar uma foto ou vídeo por aqui, aparece neste feed.",
+            "Aqui ficam só as fotos e vídeos das últimas 24 h. Quando alguém publicar algo novo, aparece neste feed.",
             style = MaterialTheme.typography.bodyMedium,
             color = OnMediaMuted,
             textAlign = TextAlign.Center
@@ -550,7 +551,7 @@ private fun ReelsEmpty(onOpenReportSheet: () -> Unit) {
     ) {
         Icon(CitizenIcons.Reels, contentDescription = null, tint = OnMedia, modifier = Modifier.size(48.dp))
         Spacer(Modifier.height(16.dp))
-        Text("Ainda não há fotos ou vídeos perto de você.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
+        Text("Nenhuma foto ou vídeo nas últimas 24 h.", style = MaterialTheme.typography.headlineSmall, color = OnMedia, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
             "Relatos com foto ou vídeo aparecem aqui, um por vez, em tela cheia.",

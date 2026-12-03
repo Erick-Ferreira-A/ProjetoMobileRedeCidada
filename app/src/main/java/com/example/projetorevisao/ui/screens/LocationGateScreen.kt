@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -50,7 +52,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
-import com.example.projetorevisao.ui.designsystem.RcEmergencyCallChip
 import com.example.projetorevisao.ui.designsystem.RcPrimaryButton
 import com.example.projetorevisao.ui.designsystem.RcTextButton
 import androidx.compose.ui.text.font.FontWeight
@@ -71,8 +72,9 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Etapa obrigatória: o app só continua com a localização liberada. O botão de ligar 190
- * fica sempre disponível aqui, para ninguém ficar sem acesso à emergência.
+ * Etapa obrigatória: o app só continua com a localização liberada.
+ * Sem atalho de 190 aqui (anotação do Figma, 03/12/2026): esta tela é só sobre a permissão;
+ * o SOS e os números de emergência ficam no escudo do topo do app.
  */
 @Composable
 fun LocationPermissionGate(
@@ -106,20 +108,20 @@ fun LocationPermissionGate(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Barras do sistema: o botão "Permitir localização" ficava atrás da barra de navegação.
+            .systemBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Topo: voltar (se houver) e emergência — longe do botão principal (TELAS §2.9).
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Topo: só o voltar (se houver).
+        Row(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
                     Icon(CitizenIcons.ArrowBack, contentDescription = "Voltar", tint = MaterialTheme.colorScheme.onBackground)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            RcEmergencyCallChip()
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {

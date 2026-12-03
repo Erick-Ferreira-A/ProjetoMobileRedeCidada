@@ -89,6 +89,8 @@ data class IncidentDto(
     val longitude: Double,
     val aiSafetyRecommendation: String,
     val userConfirmed: Boolean = false,
+    /** true quando quem pede é o autor (pode excluir). Não revela quem é o autor para os outros. */
+    val viewerIsAuthor: Boolean = false,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
     val media: List<MediaDto> = emptyList()
 )
@@ -134,69 +136,6 @@ data class CommentDto(
 data class CreateCommentRequest(
     val content: String,
     val isAnonymous: Boolean = false
-)
-
-// --- Telemetry DTOs ---
-@Serializable
-data class WeatherTelemetryDto(
-    val regionName: String,
-    val temperatureCelsius: Double,
-    val precipitationMm: Double,
-    val windSpeedKmh: Double,
-    val windGustsKmh: Double,
-    val humidityPercent: Int,
-    val conditionLabel: String,
-    val inmetAlertLevel: String,
-    val cgeFloodRiskLabel: String,
-    val cgeKeywordMatchCount: Int,
-    val sourceApi: String,
-    val lastUpdatedTime: String,
-    val isLiveNetworkData: Boolean
-)
-
-@Serializable
-data class DistrictTelemetryDto(
-    val dpCode: String,
-    val dpName: String,
-    val militaryBattalion: String,
-    val smartSampaCamerasActive: Int,
-    val securityTotemsCount: Int,
-    val riskIndexScore: Int,
-    val peakAlertHours: String,
-    val recentTrendSummary: String,
-    val sp156OpenProtocolsNearby: Int,
-    val isLiveSynced: Boolean = true
-)
-
-// --- Mobility DTOs ---
-@Serializable
-data class MetroLineDto(
-    val code: String,
-    val name: String,
-    val operator: String,
-    val colorHex: String,
-    val operationalStatus: String,
-    val isNormal: Boolean,
-    val crowdLevel: String,
-    val headWayMinutes: Int,
-    val safetyNote: String,
-    val activeSecurityAgents: Int
-)
-
-@Serializable
-data class SafeRouteDto(
-    val id: String,
-    val origin: String,
-    val destination: String,
-    val title: String,
-    val durationMinutes: Int,
-    val distanceKm: String,
-    val safetyScore: Int,
-    val lightingCoveragePercent: Int,
-    val activeCamerasCount: Int,
-    val avoidedIncidentsCount: Int,
-    val isRecommendedSafe: Boolean,
-    val routeSummary: String
 )
 
 // --- Safety Reels DTOs ---
@@ -279,18 +218,6 @@ data class HealthStatusDto(
     val environment: String,
     val uptimeSeconds: Long,
     val timestamp: String
-)
-
-@Serializable
-data class ExternalApiStatusDto(
-    val id: String,
-    val name: String,
-    val provider: String,
-    val endpointSummary: String,
-    val category: String,
-    val isConnected: Boolean,
-    val latencyMs: Int,
-    val featuresProvided: String
 )
 
 @Serializable

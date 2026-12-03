@@ -14,7 +14,7 @@ class ExampleUnitTest {
         assertTrue(apis.any { it.category == "Segurança SP" })
         assertTrue(apis.any { it.category == "Mobilidade SP" })
         assertTrue(apis.any { it.category == "Meteorologia" })
-        assertTrue(apis.any { it.category == "Google Cloud" })
+        assertTrue(apis.any { it.category == "Mapas" })
     }
 
     @Test

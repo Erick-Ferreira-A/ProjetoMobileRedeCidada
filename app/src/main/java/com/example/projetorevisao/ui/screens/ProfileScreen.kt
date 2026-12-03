@@ -75,6 +75,9 @@ import com.example.projetorevisao.ui.viewmodel.rememberCitizenViewModel
 /** Faixas do score de confiabilidade (0 a 1000). */
 internal data class TrustLevel(val label: String, val tone: RcTone, val explanation: String)
 
+/** Liga o card de confiabilidade quando o cálculo real existir (Etapa 4). */
+private const val SHOW_TRUST_SCORE = false
+
 internal fun trustLevelOf(score: Int): TrustLevel = when {
     score >= 900 -> TrustLevel("Muito confiável", RcTone.SAFE, "Seus relatos aparecem primeiro para a vizinhança.")
     score >= 750 -> TrustLevel("Confiável", RcTone.SAFE, "Seus relatos aparecem normalmente.")
@@ -143,18 +146,16 @@ fun CitizenProfileScreen(
         }
 
         // 2. Confiabilidade (estilo nota do Uber): o número, a faixa e como funciona.
-        item(key = "trust") {
+        // INTEGRAR (Etapa 4 do plano): o card volta quando o score for calculado de verdade (trust_events).
+        // Até lá não aparece nada sobre nota: regra de 03/12/2026, nada "Em breve" no build da loja.
+        if (SHOW_TRUST_SCORE) item(key = "trust") {
             TrustScoreCard(score = session?.trustScore, loggedIn = loggedIn, onRequestLogin = onRequestLogin)
         }
 
         // 3. Atalhos.
         item(key = "shortcuts") {
             SectionCard {
-                ProfileRow(CitizenIcons.Notifications, "Meus relatos", "O que você publicou e quantos confirmaram", badge = RcSource.ComingSoon) { onComingSoon("Meus relatos") }
-                RowDivider()
                 ProfileRow(CitizenIcons.Groups, "Guardiões", "Quem recebe seu aviso de SOS") { onOpenGuardians() }
-                RowDivider()
-                ProfileRow(CitizenIcons.ThumbUp, "Avaliações", "Como a comunidade avaliou seus relatos", badge = RcSource.ComingSoon) { onComingSoon("Avaliações") }
             }
         }
 
@@ -172,10 +173,6 @@ fun CitizenProfileScreen(
                     Spacer(Modifier.width(RcSpacing.sm))
                     Switch(checked = viewModel.anonymousReportingDefault, onCheckedChange = { viewModel.toggleAnonymousDefault(it) })
                 }
-                RowDivider()
-                ProfileRow(CitizenIcons.Notifications, "Notificações", "Alertas perto de você e do seu trajeto", badge = RcSource.ComingSoon) { onComingSoon("Notificações") }
-                RowDivider()
-                ProfileRow(CitizenIcons.Play, "Vídeos", "Tocar sozinho: sempre, só no Wi-Fi ou nunca", badge = RcSource.ComingSoon) { onComingSoon("Preferência de vídeos") }
             }
         }
 

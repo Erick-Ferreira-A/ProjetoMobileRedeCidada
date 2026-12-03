@@ -351,7 +351,8 @@ fun CitizenHomeScreen(
             onShare = { context.shareIncident(selectedIncident) },
             actionMessage = viewModel.incidentActionMessage,
             onReport = { reason, details, done -> viewModel.reportIncident(selectedIncident.id, reason, details, done) },
-            onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) }
+            onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) },
+            onDeleteOwn = { viewModel.deleteOwnIncident(selectedIncident.id) }
         )
     }
 }
@@ -529,9 +530,9 @@ private fun HomeListEnd(
     ) {
         Text(
             text = when {
-                isEmpty && filtering -> "Nada com esse filtro num raio de $radiusKm km."
-                isEmpty -> "Nenhum alerta num raio de $radiusKm km. Viu algo? Avise a vizinhança."
-                else -> "Isso é tudo num raio de $radiusKm km."
+                isEmpty && filtering -> "Nada com esse filtro nas últimas 24 h, num raio de $radiusKm km."
+                isEmpty -> "Nenhum alerta nas últimas 24 h num raio de $radiusKm km. Viu algo? Avise a vizinhança."
+                else -> "Isso é tudo das últimas 24 h num raio de $radiusKm km."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -675,10 +676,31 @@ internal fun IncidentDetailBottomSheet(
     onShare: () -> Unit,
     actionMessage: String?,
     onReport: (ReportReason, String, () -> Unit) -> Unit,
-    onBlockAuthor: () -> Unit
+    onBlockAuthor: () -> Unit,
+    onDeleteOwn: () -> Unit = {}
 ) {
     var showReportDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    if (showDeleteDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Excluir seu relato?") },
+            text = { Text("Ele some do mapa e dos vídeos para todo mundo, com fotos, vídeos e comentários. Não dá para desfazer.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showDeleteDialog = false; onDeleteOwn() },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Excluir", color = RcTheme.colors.critical) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showDeleteDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cancelar") }
+            }
+        )
+    }
     if (showReportDialog) {
         ReportIncidentDialog(
             onDismiss = { showReportDialog = false },
@@ -827,7 +849,15 @@ internal fun IncidentDetailBottomSheet(
                 Text(it, color = RcTheme.colors.critical, style = MaterialTheme.typography.bodySmall)
             }
 
-            Row(
+            if (incident.isOwn) {
+                // Relato da própria pessoa: não faz sentido denunciar nem bloquear a si mesmo.
+                androidx.compose.material3.TextButton(
+                    onClick = { showDeleteDialog = true },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Excluir meu relato", color = RcTheme.colors.critical)
+                }
+            } else Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

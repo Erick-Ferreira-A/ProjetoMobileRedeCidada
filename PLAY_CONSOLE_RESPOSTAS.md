@@ -140,7 +140,7 @@ O Rede Cidadã é uma rede de moradores de São Paulo que avisam uns aos outros 
 
 O QUE VOCÊ PODE FAZER
 • Ver no mapa os relatos de moradores perto da sua localização: assaltos, incêndios, alagamentos, tempestades, trânsito, iluminação e problemas na via.
-• Publicar um relato com texto, foto ou vídeo, de forma anônima por padrão.
+• Publicar um relato com texto, foto ou vídeo, de forma anônima por padrão. Os relatos ficam no mapa por 24 horas, e você pode excluir os seus quando quiser.
 • Confirmar relatos que você também viu, para os outros saberem que é real.
 • Acionar o SOS: o app abre o WhatsApp com uma mensagem pronta e a sua localização para os contatos de confiança (guardiões) que você cadastrou.
 • Acompanhar o status das linhas de metrô e trem metropolitano de São Paulo (dados públicos da ARTESP).

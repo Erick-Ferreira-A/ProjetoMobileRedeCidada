@@ -190,9 +190,12 @@ fun CitizenSosScreen(
         scope.launch {
             isPreparingSos = true
             localMessage = null
-            val location = withTimeoutOrNull(5_000) { LocationProvider(context).currentLocation() }
-            val text = sosMessage(location?.latitude, location?.longitude)
-            viewModel.registerSosAlert(location?.latitude, location?.longitude)
+            // Meta de 1 s (anotação do Figma): posição já conhecida do app ou do sistema, sem esperar o GPS fino.
+            val location = withTimeoutOrNull(1_200) { LocationProvider(context).fastLocation(maxWaitMs = 1_000) }
+            val latitude = location?.latitude ?: viewModel.userLatitude
+            val longitude = location?.longitude ?: viewModel.userLongitude
+            val text = sosMessage(latitude, longitude)
+            viewModel.registerSosAlert(latitude, longitude)
             if (phones.size == 1) {
                 if (!context.sendSosToGuardian(phones.first(), text)) {
                     localMessage = "Não há WhatsApp nem SMS neste aparelho. Ligue 190 se estiver em perigo."

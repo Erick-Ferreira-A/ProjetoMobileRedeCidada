@@ -35,6 +35,20 @@ class LocationProvider(private val context: Context) {
         return requestFreshLocation() ?: requestLastKnownLocation()
     }
 
+    /**
+     * Posição rápida (meta: ≤ 1 s). Usa a última posição conhecida do sistema, que responde na hora;
+     * se não houver nenhuma, espera a leitura nova por até [maxWaitMs].
+     */
+    suspend fun fastLocation(maxWaitMs: Long = 1_000): Location? {
+        if (!context.hasLocationPermission()) return null
+        return requestLastKnownLocation()
+            ?: kotlinx.coroutines.withTimeoutOrNull(maxWaitMs) { requestFreshLocation() }
+    }
+
+    /** Última posição conhecida do sistema (sem ligar o GPS). */
+    suspend fun lastKnownLocation(): Location? =
+        if (context.hasLocationPermission()) requestLastKnownLocation() else null
+
     @SuppressLint("MissingPermission") // a permissão é verificada em currentLocation()
     private suspend fun requestFreshLocation(): Location? = suspendCancellableCoroutine { cont ->
         val cancellation = CancellationTokenSource()

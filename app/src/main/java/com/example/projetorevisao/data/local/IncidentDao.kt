@@ -30,6 +30,10 @@ interface IncidentDao {
     @Query("DELETE FROM incidents WHERE fromServer = 1 AND id NOT IN (:keep)")
     suspend fun deleteServerCopiesExcept(keep: List<String>)
 
+    /** Relatos com mais de 24 h (ou sem data) somem do aparelho: decisão de 03/12/2026. */
+    @Query("DELETE FROM incidents WHERE createdAtEpochMs < :cutoffEpochMs")
+    suspend fun deleteOlderThan(cutoffEpochMs: Long)
+
     @Query("DELETE FROM incidents WHERE fromServer = 1")
     suspend fun deleteAllServerCopies()
 }

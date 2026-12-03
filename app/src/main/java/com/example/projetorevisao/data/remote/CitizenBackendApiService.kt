@@ -92,8 +92,13 @@ object CitizenBackendApiService {
             (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.toMediaLine() }.joinToString("\n")
         }.orEmpty(),
         createdAtEpochMs = optLong("createdAtEpochMs", 0L),
-        fromServer = true
+        fromServer = true,
+        isOwn = optBoolean("viewerIsAuthor", false)
     )
+
+    /** Apaga o próprio relato no servidor (403 se não for o autor; 404 se já não existe). */
+    suspend fun deleteIncident(incidentId: String): ApiResult =
+        BackendHttp.delete("/incidents/$incidentId")
 
     /** "Eu também vi". Devolve (resultado, total de confirmações, se a pessoa confirmou). */
     suspend fun toggleConfirmation(incidentId: String): Triple<ApiResult, Int?, Boolean?> {

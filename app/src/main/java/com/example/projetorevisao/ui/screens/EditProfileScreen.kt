@@ -37,6 +37,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.projetorevisao.data.session.LocalProfile
 import com.example.projetorevisao.data.session.LocalProfileStore
@@ -69,6 +71,22 @@ internal fun formatPhone(raw: String): String {
         d.length <= 7 -> "(${d.take(2)}) ${d.drop(2)}"
         else -> "(${d.take(2)}) ${d.drop(2).dropLast(4)}-${d.takeLast(4)}"
     }
+}
+
+/**
+ * Posição do cursor no texto formatado: logo depois do [digitsBefore]-ésimo dígito.
+ * Usada nas máscaras (data, CEP, telefone) para o cursor não pular quando a máscara põe "/" ou "-".
+ */
+internal fun cursorAfterDigits(formatted: String, digitsBefore: Int): Int {
+    if (digitsBefore <= 0) return 0
+    var seen = 0
+    formatted.forEachIndexed { index, c ->
+        if (c.isDigit()) {
+            seen++
+            if (seen == digitsBefore) return index + 1
+        }
+    }
+    return formatted.length
 }
 
 /** "05866000" → "05866-000". */
@@ -151,7 +169,8 @@ fun EditProfileScreen(
         Field(
             label = "Data de nascimento",
             value = birth,
-            onChange = { birth = formatBirthDate(it) },
+            onChange = { birth = it },
+            format = ::formatBirthDate,
             keyboard = KeyboardType.Number,
             placeholder = "dd/mm/aaaa",
             error = when {
@@ -161,7 +180,7 @@ fun EditProfileScreen(
             },
             help = ageFromBirthDate(birth)?.takeIf { !underAge }?.let { "$it anos" }
         )
-        Field("Telefone", phone, { phone = formatPhone(it) }, keyboard = KeyboardType.Phone, placeholder = "(11) 98765-4321")
+        Field("Telefone", phone, { phone = it }, format = ::formatPhone, keyboard = KeyboardType.Phone, placeholder = "(11) 98765-4321")
         Field("E-mail", accountEmail.orEmpty(), {}, enabled = false, help = "O e-mail da conta não pode ser alterado aqui.")
 
         SectionTitle("Endereço")
@@ -170,7 +189,7 @@ fun EditProfileScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Field("CEP", cep, { cep = formatCep(it) }, keyboard = KeyboardType.Number, placeholder = "00000-000")
+        Field("CEP", cep, { cep = it }, format = ::formatCep, keyboard = KeyboardType.Number, placeholder = "00000-000")
         Field("Rua", street, { street = it }, capitalize = true)
         Row(horizontalArrangement = Arrangement.spacedBy(RcSpacing.sm)) {
             Box(Modifier.weight(0.4f)) { Field("Número", number, { number = it.take(8) }, keyboard = KeyboardType.Number) }
@@ -183,7 +202,7 @@ fun EditProfileScreen(
         // política de privacidade (o app não coleta documentos).
 
         Text(
-            "Salvo neste aparelho. Sincronizar com a sua conta: em breve.",
+            "Estes dados ficam salvos só neste aparelho.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -244,9 +263,37 @@ private fun Field(
     error: String? = null,
     help: String? = null,
     enabled: Boolean = true,
-    capitalize: Boolean = false
+    capitalize: Boolean = false,
+    /** Máscara (ex.: data, CEP). Com ela o campo guarda a posição do cursor para os dígitos não trocarem de lugar. */
+    format: ((String) -> String)? = null
 ) {
-    OutlinedTextField(
+    // Com máscara, o campo controla texto + cursor (TextFieldValue). Sem isso, ao inserir "/" ou "-"
+    // o cursor voltava para trás e o próximo dígito entrava no lugar errado (anotação do Figma, 03/12/2026).
+    var fieldValue by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (format != null && fieldValue.text != value) {
+        fieldValue = TextFieldValue(value, TextRange(value.length))
+    }
+    val maskedChange: (TextFieldValue) -> Unit = { typed ->
+        val formatted = format!!(typed.text)
+        val digitsBefore = typed.text.take(typed.selection.end).count(Char::isDigit)
+        fieldValue = TextFieldValue(formatted, TextRange(cursorAfterDigits(formatted, digitsBefore)))
+        if (formatted != value) onChange(formatted)
+    }
+    if (format != null) OutlinedTextField(
+        value = fieldValue,
+        onValueChange = maskedChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        singleLine = true,
+        enabled = enabled,
+        isError = error != null,
+        supportingText = (error ?: help)?.let { msg ->
+            { Text(msg, color = if (error != null) RcTheme.colors.critical else MaterialTheme.colorScheme.onSurfaceVariant) }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) else OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },

@@ -19,6 +19,35 @@ data class SubmitResult(val outcome: SubmitOutcome, val failedAttachments: Int =
 /** Coordena o banco local (Room) e o backend. */
 class IncidentRepository(private val dao: IncidentDao, private val context: Context? = null) {
 
+    companion object {
+        /** Janela de exibição: o mapa, a lista e os vídeos só mostram relatos das últimas 24 h. */
+        const val WINDOW_HOURS = 24
+        const val WINDOW_MS = WINDOW_HOURS * 60 * 60 * 1000L
+
+        fun isWithinWindow(createdAtEpochMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+            createdAtEpochMs > 0 && nowMs - createdAtEpochMs < WINDOW_MS
+    }
+
+    /** Apaga do aparelho o que passou de 24 h (inclusive relatos locais nunca enviados). */
+    suspend fun purgeExpired(nowMs: Long = System.currentTimeMillis()) {
+        dao.deleteOlderThan(nowMs - WINDOW_MS)
+    }
+
+    /**
+     * Exclui o relato da própria pessoa. O que nunca chegou ao servidor some só do aparelho;
+     * o resto é apagado no servidor e, se der certo (ou se lá já não existe), aqui também.
+     */
+    suspend fun deleteOwn(incident: IncidentEntity): ApiResult {
+        if (!incident.fromServer) {
+            dao.deleteById(incident.id)
+            return ApiResult.Success(org.json.JSONObject().put("success", true).put("message", "Relato excluído deste aparelho."))
+        }
+        val result = CitizenBackendApiService.deleteIncident(incident.id)
+        val goneOnServer = result is ApiResult.Failure && (result.status == 404 || result.status == 410)
+        if (result is ApiResult.Success || goneOnServer) dao.deleteById(incident.id)
+        return if (goneOnServer) ApiResult.Success(org.json.JSONObject().put("success", true).put("message", "Relato excluído.")) else result
+    }
+
     fun observeIncidents(): Flow<List<IncidentEntity>> = dao.observeAll()
 
     /** Apaga os relatos fictícios que versões de teste antigas gravaram no aparelho (ids inc-1 a inc-8). */
@@ -90,6 +119,7 @@ class IncidentRepository(private val dao: IncidentDao, private val context: Cont
         val serverIncidents = CitizenBackendApiService.fetchIncidentsFromServer(neighborhood = neighborhood) ?: return false
         // Substitui as cópias locais (confirmações e anexos novos aparecem) e tira o que o servidor não mostra mais.
         dao.upsertAll(serverIncidents)
+        purgeExpired()
         if (serverIncidents.isEmpty()) dao.deleteAllServerCopies()
         else dao.deleteServerCopiesExcept(serverIncidents.map { it.id })
         return true
