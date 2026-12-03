@@ -449,6 +449,77 @@ class ServerApiTest {
         assertEquals(HttpStatusCode.NotFound, client.delete("/api/v1/incidents/$id") { bearerAuth(author) }.status)
     }
 
+    private fun ageIncident(id: String, hours: Int) = DatabaseFactory.getConnection().use { conn ->
+        conn.prepareStatement("UPDATE incidents SET created_at = now() - interval '$hours hours' WHERE id = ?").use {
+            it.setString(1, id); it.executeUpdate()
+        }
+    }
+
+    @Test
+    fun myIncidentsShowOnlyMineFromTheLast24HoursWithReportsReceived() = testApplication {
+        application { module() }
+        val me = client.registerNewUser()
+        val other = client.registerNewUser()
+        val mine = "Meu relato ${UUID.randomUUID()}"
+        val mineId = client.createIncident(me, mine)
+        val old = "Meu antigo ${UUID.randomUUID()}"
+        ageIncident(client.createIncident(me, old), 25)
+        val theirs = "Relato de outra pessoa ${UUID.randomUUID()}"
+        client.createIncident(other, theirs)
+        client.postJson("/api/v1/incidents/$mineId/report", """{"reason":"FALSO","details":""}""", other)
+
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/incidents").status)
+        val body = client.get("/api/v1/me/incidents") { bearerAuth(me) }.bodyAsText()
+        assertTrue(body.contains(mine))
+        assertFalse("relato de outra pessoa não entra em Meus relatos", body.contains(theirs))
+        assertFalse("o autor também deixa de ver depois de 24 h", body.contains(old))
+        val item = Json.parseToJsonElement(body).jsonObject["data"]!!.let { it as kotlinx.serialization.json.JsonArray }
+            .map { it.jsonObject }.first { it["id"]!!.jsonPrimitive.content == mineId }
+        assertEquals("1", item["reportsReceived"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun anonymousCommentIsVisibleToOthersAndExpiredIncidentTakesNoComments() = testApplication {
+        application { module() }
+        val author = client.registerNewUser()
+        val commenter = client.registerNewUser()
+        val id = client.createIncident(author)
+        val text = "Ainda está acontecendo ${UUID.randomUUID()}"
+
+        assertEquals(HttpStatusCode.Unauthorized, client.postJson("/api/v1/incidents/$id/comments", """{"content":"oi"}""").status)
+        assertEquals(HttpStatusCode.BadRequest, client.postJson("/api/v1/incidents/$id/comments", """{"content":"   "}""", commenter).status)
+        assertEquals(HttpStatusCode.Created, client.postJson("/api/v1/incidents/$id/comments", """{"content":"$text","isAnonymous":true}""", commenter).status)
+
+        // Outra pessoa (sem login) vê o comentário, sem o nome de quem escreveu.
+        val comments = client.get("/api/v1/incidents/$id/comments").bodyAsText()
+        assertTrue(comments.contains(text))
+        assertTrue(comments.contains("Cidadão Anônimo"))
+        assertTrue(comments.contains("createdAtEpochMs"))
+        assertTrue(client.feed().contains("\"commentsCount\": 1") || client.feed().contains("\"commentsCount\":1"))
+
+        ageIncident(id, 25)
+        assertEquals(HttpStatusCode.Gone, client.get("/api/v1/incidents/$id/comments").status)
+        assertEquals(HttpStatusCode.Gone, client.postJson("/api/v1/incidents/$id/comments", """{"content":"tarde"}""", commenter).status)
+    }
+
+    @Test
+    fun onlyTheAuthorCanCloseTheirIncident() = testApplication {
+        application { module() }
+        val author = client.registerNewUser()
+        val other = client.registerNewUser()
+        val id = client.createIncident(author)
+
+        assertEquals(HttpStatusCode.Unauthorized, client.postJson("/api/v1/incidents/$id/close", "").status)
+        assertEquals(HttpStatusCode.Forbidden, client.postJson("/api/v1/incidents/$id/close", "", other).status)
+        assertEquals(HttpStatusCode.NotFound, client.postJson("/api/v1/incidents/inc-nao-existe/close", "", author).status)
+        assertEquals(HttpStatusCode.OK, client.postJson("/api/v1/incidents/$id/close", "", author).status)
+        assertEquals("ENCERRADO", field(client.get("/api/v1/incidents/$id").bodyAsText(), "status"))
+
+        // A confirmação mais recente vai para a linha do tempo.
+        client.postJson("/api/v1/incidents/$id/confirm", "", other)
+        assertTrue(client.get("/api/v1/incidents/$id").bodyAsText().contains("lastConfirmedAtEpochMs"))
+    }
+
     @Test
     fun confirmationIsOnePerPersonAndToggles() = testApplication {
         application { module() }

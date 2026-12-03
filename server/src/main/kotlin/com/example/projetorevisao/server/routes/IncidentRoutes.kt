@@ -4,6 +4,7 @@ import com.example.projetorevisao.server.models.*
 import com.example.projetorevisao.server.repository.CommunityActionResult
 import com.example.projetorevisao.server.repository.MediaRepository
 import com.example.projetorevisao.server.repository.ModerationRepository
+import com.example.projetorevisao.server.repository.OwnCloseResult
 import com.example.projetorevisao.server.repository.OwnDeleteResult
 import com.example.projetorevisao.server.config.AppConfig
 import com.example.projetorevisao.server.repository.ServerRepository
@@ -66,6 +67,13 @@ fun Route.incidentRoutes(
         call.respondFile(media.file)
     }
 
+    // "Meus relatos": só os da própria pessoa nas últimas 24 h, com denúncias recebidas.
+    authenticate(JwtConfig.AUTH_NAME) {
+        get("/api/v1/me/incidents") {
+            call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = repository.getMyIncidents(call.userId())))
+        }
+    }
+
     route("/api/v1/incidents") {
 
         // Leitura pública: o feed de alertas é aberto. Com login, tira o que a pessoa denunciou ou bloqueou.
@@ -95,7 +103,13 @@ fun Route.incidentRoutes(
         }
 
         get("/{id}/comments") {
-            val comments = repository.getCommentsForIncident(call.parameters["id"]!!)
+            val id = call.parameters["id"]!!
+            if (!repository.isVisible(id)) {
+                if (repository.isExpired(id)) call.respondError(HttpStatusCode.Gone, "Este relato expirou. Mostramos só as últimas ${AppConfig.incidentWindowHours} horas.")
+                else call.respondError(HttpStatusCode.NotFound, "Incidente não encontrado.")
+                return@get
+            }
+            val comments = repository.getCommentsForIncident(id)
             call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = comments))
         }
 
@@ -179,13 +193,28 @@ fun Route.incidentRoutes(
                 }
             }
 
+            // O autor avisa que "não está mais acontecendo": o relato fica no mapa marcado como encerrado.
+            post("/{id}/close") {
+                when (repository.closeOwnIncident(call.userId(), call.parameters["id"]!!)) {
+                    OwnCloseResult.CLOSED -> call.respond(HttpStatusCode.OK, ApiResponse<Unit>(success = true, message = "Marcado como encerrado."))
+                    OwnCloseResult.NOT_AUTHOR -> call.respondError(HttpStatusCode.Forbidden, "Só quem publicou pode encerrar este relato.")
+                    OwnCloseResult.NOT_FOUND -> call.respondError(HttpStatusCode.NotFound, "Relato não encontrado.")
+                }
+            }
+
             post("/{id}/comments") {
                 val req = call.receive<CreateCommentRequest>()
                 if (req.content.isBlank() || req.content.length > 1000) {
                     call.respondError(HttpStatusCode.BadRequest, "O comentário precisa ter entre 1 e 1000 caracteres.")
                     return@post
                 }
-                val comment = repository.addComment(call.userId(), call.parameters["id"]!!, req)
+                val incidentId = call.parameters["id"]!!
+                if (!repository.isVisible(incidentId)) {
+                    if (repository.isExpired(incidentId)) call.respondError(HttpStatusCode.Gone, "Este relato expirou e não recebe mais comentários.")
+                    else call.respondError(HttpStatusCode.NotFound, "Incidente não encontrado.")
+                    return@post
+                }
+                val comment = repository.addComment(call.userId(), incidentId, req.copy(content = req.content.trim()))
                 if (comment != null) {
                     call.respond(HttpStatusCode.Created, ApiResponse(success = true, message = "Comentário adicionado", data = comment))
                 } else {

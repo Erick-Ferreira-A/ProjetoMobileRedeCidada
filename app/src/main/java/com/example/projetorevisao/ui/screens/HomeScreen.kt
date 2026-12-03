@@ -111,6 +111,12 @@ import com.example.projetorevisao.ui.viewmodel.NoticeTone
 import com.example.projetorevisao.ui.viewmodel.ReportReason
 import com.example.projetorevisao.ui.viewmodel.IncidentCategory
 import com.example.projetorevisao.ui.viewmodel.IncidentStatus
+import com.example.projetorevisao.ui.viewmodel.MAX_COMMENT_LENGTH
+import com.example.projetorevisao.ui.viewmodel.timeAgoLabel
+import com.example.projetorevisao.data.remote.IncidentComment
+import com.example.projetorevisao.data.remote.IncidentTimeline
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import com.example.projetorevisao.ui.viewmodel.rememberCitizenViewModel
 
 /** Raios de alerta oferecidos (km). */
@@ -352,8 +358,22 @@ fun CitizenHomeScreen(
             actionMessage = viewModel.incidentActionMessage,
             onReport = { reason, details, done -> viewModel.reportIncident(selectedIncident.id, reason, details, done) },
             onBlockAuthor = { viewModel.blockAuthor(selectedIncident.id) },
-            onDeleteOwn = { viewModel.deleteOwnIncident(selectedIncident.id) }
+            onDeleteOwn = { viewModel.deleteOwnIncident(selectedIncident.id) },
+            timeline = viewModel.detailTimeline,
+            comments = viewModel.detailComments,
+            commentsLoading = viewModel.detailCommentsLoading,
+            commentsError = viewModel.detailCommentsError,
+            canComment = viewModel.isLoggedIn,
+            isSendingComment = viewModel.isSendingComment,
+            defaultAnonymous = viewModel.anonymousReportingDefault,
+            onSendComment = { text, anonymous, onSent -> viewModel.sendComment(selectedIncident.id, text, anonymous, onSent) },
+            onCloseOwn = { viewModel.closeOwnIncident(selectedIncident.id) }
         )
+    }
+
+    // "Ver no mapa" (Vídeos, Meus relatos): abre aqui o relato pedido.
+    LaunchedEffect(viewModel.focusIncidentOnHome) {
+        viewModel.consumeHomeFocus()?.let { viewModel.openIncidentDetail(it) }
     }
 }
 
@@ -637,31 +657,139 @@ private fun InteractiveIncidentMapCard(
     )
 }
 
+/** "14:02" no fuso do aparelho (SimpleDateFormat: o app ainda roda no Android 7, sem java.time). */
+private fun clock(epochMs: Long): String =
+    java.text.SimpleDateFormat("HH:mm", java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(epochMs))
+
+/**
+ * Linha do tempo do relato (Fase 2): quando foi relatado, quantas pessoas confirmaram e quando
+ * foi a última, e se quem publicou avisou que acabou. Nenhum órgão público atualiza isso.
+ */
 @Composable
-private fun IncidentStatusFeedbackBar(
-    @Suppress("UNUSED_PARAMETER") status: IncidentStatus,
-    authority: String
-) {
-    // Ninguém atualiza o andamento dos relatos: mostramos só a origem e o aviso de que não vai à polícia.
+private fun IncidentTimelineCard(incident: IncidentAlert, timeline: IncidentTimeline?) {
+    val confirmations = timeline?.confirmations ?: incident.confirmations
+    val closed = incident.status == IncidentStatus.ENCERRADO || timeline?.status == IncidentStatus.ENCERRADO.name
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "RELATADO POR MORADOR",
                 style = MaterialTheme.typography.labelSmall,
                 color = RcTheme.colors.accentText,
                 fontWeight = FontWeight.ExtraBold
             )
+            if (incident.createdAtEpochMs > 0) {
+                TimelineLine("Relatado às ${clock(incident.createdAtEpochMs)}")
+            }
+            TimelineLine(
+                when {
+                    confirmations == 0 -> "Ninguém confirmou ainda"
+                    timeline?.lastConfirmedAtEpochMs != null ->
+                        "$confirmations ${if (confirmations == 1) "pessoa também viu" else "pessoas também viram"} · última às ${clock(timeline.lastConfirmedAtEpochMs)}"
+                    else -> "$confirmations ${if (confirmations == 1) "pessoa também viu" else "pessoas também viram"}"
+                }
+            )
+            if (closed) {
+                TimelineLine("Quem publicou avisou: não está mais acontecendo", strong = true)
+            }
             Text(
-                text = authority.ifBlank { "Não é enviado à polícia. Em perigo, ligue 190." },
+                text = incident.authorityAssigned.ifBlank { "Não é enviado à polícia. Em perigo, ligue 190." },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimelineLine(text: String, strong: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .background(if (strong) RcTheme.colors.accentText else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal
+        )
+    }
+}
+
+/** Comentários reais do servidor; comentar pede login e pode ser anônimo. */
+@Composable
+private fun IncidentCommentsSection(
+    comments: List<IncidentComment>,
+    loading: Boolean,
+    error: String?,
+    canComment: Boolean,
+    isSending: Boolean,
+    defaultAnonymous: Boolean,
+    onSend: (text: String, anonymous: Boolean, onSent: () -> Unit) -> Unit
+) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    var anonymous by rememberSaveable { mutableStateOf(defaultAnonymous) }
+    Text(
+        text = if (comments.isEmpty()) "Comentários" else "Comentários (${comments.size})",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { heading() }
+    )
+    when {
+        loading -> Text("Carregando comentários…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        comments.isEmpty() -> Text(
+            "Ninguém comentou ainda. Conte se ainda está acontecendo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        else -> comments.forEach { comment ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text(
+                    listOfNotNull(comment.authorName, comment.createdAtEpochMs.takeIf { it > 0 }?.let { timeAgoLabel(it) }).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(comment.content, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+    if (canComment && error == null) {
+        androidx.compose.material3.OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it.take(MAX_COMMENT_LENGTH) },
+            label = { Text("Escreva um comentário") },
+            supportingText = { Text("Sem nomes, placas ou números de casas.") },
+            minLines = 1,
+            maxLines = 4,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .toggleable(value = anonymous, role = Role.Checkbox, onValueChange = { anonymous = it })
+            ) {
+                androidx.compose.material3.Checkbox(checked = anonymous, onCheckedChange = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Comentar como anônimo", style = MaterialTheme.typography.bodyMedium)
+            }
+            RcSecondaryButton(
+                text = if (isSending) "Enviando…" else "Enviar",
+                onClick = { onSend(draft, anonymous) { draft = "" } },
+                enabled = draft.isNotBlank() && !isSending
             )
         }
     }
@@ -677,9 +805,37 @@ internal fun IncidentDetailBottomSheet(
     actionMessage: String?,
     onReport: (ReportReason, String, () -> Unit) -> Unit,
     onBlockAuthor: () -> Unit,
-    onDeleteOwn: () -> Unit = {}
+    onDeleteOwn: () -> Unit = {},
+    timeline: IncidentTimeline? = null,
+    comments: List<IncidentComment> = emptyList(),
+    commentsLoading: Boolean = false,
+    commentsError: String? = null,
+    canComment: Boolean = false,
+    isSendingComment: Boolean = false,
+    defaultAnonymous: Boolean = true,
+    onSendComment: (text: String, anonymous: Boolean, onSent: () -> Unit) -> Unit = { _, _, _ -> },
+    onCloseOwn: () -> Unit = {},
+    /** Só fora do Início (ex.: Vídeos): leva ao mapa com este relato aberto. */
+    onShowOnMap: (() -> Unit)? = null
 ) {
     var showReportDialog by remember { mutableStateOf(false) }
+    var showCloseDialog by remember { mutableStateOf(false) }
+    if (showCloseDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCloseDialog = false },
+            title = { Text("Não está mais acontecendo?") },
+            text = { Text("O relato continua no mapa até completar 24 h, marcado como encerrado, para quem passar por lá saber.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showCloseDialog = false; onCloseOwn() },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Marcar como encerrado") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showCloseDialog = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancelar") }
+            }
+        )
+    }
     var showBlockDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     if (showDeleteDialog) {
@@ -763,16 +919,14 @@ internal fun IncidentDetailBottomSheet(
                 fontWeight = FontWeight.ExtraBold
             )
 
-            Text(
+            // Detalhes são opcionais no Relatar; relatos antigos trazem "Sem descrição." do app anterior.
+            if (incident.description.isNotBlank() && incident.description != "Sem descrição.") Text(
                 text = incident.description,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            IncidentStatusFeedbackBar(
-                status = incident.status,
-                authority = incident.authorityAssigned
-            )
+            IncidentTimelineCard(incident = incident, timeline = timeline)
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -845,17 +999,41 @@ internal fun IncidentDetailBottomSheet(
                 )
             }
 
+            onShowOnMap?.let { show ->
+                RcSecondaryButton(text = "Ver no mapa", onClick = show, modifier = Modifier.fillMaxWidth())
+            }
+
             actionMessage?.let {
                 Text(it, color = RcTheme.colors.critical, style = MaterialTheme.typography.bodySmall)
             }
 
+            IncidentCommentsSection(
+                comments = comments,
+                loading = commentsLoading,
+                error = commentsError,
+                canComment = canComment,
+                isSending = isSendingComment,
+                defaultAnonymous = defaultAnonymous,
+                onSend = onSendComment
+            )
+
             if (incident.isOwn) {
                 // Relato da própria pessoa: não faz sentido denunciar nem bloquear a si mesmo.
-                androidx.compose.material3.TextButton(
-                    onClick = { showDeleteDialog = true },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Excluir meu relato", color = RcTheme.colors.critical)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (incident.fromServer && incident.status != IncidentStatus.ENCERRADO) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { showCloseDialog = true },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Não está mais acontecendo")
+                        }
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { showDeleteDialog = true },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Excluir meu relato", color = RcTheme.colors.critical)
+                    }
                 }
             } else Row(
                 modifier = Modifier.fillMaxWidth(),

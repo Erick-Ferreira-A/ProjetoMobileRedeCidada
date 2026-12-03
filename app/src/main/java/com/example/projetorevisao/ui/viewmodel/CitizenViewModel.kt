@@ -14,6 +14,10 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
 import com.example.projetorevisao.data.local.IncidentEntity
 import com.example.projetorevisao.data.remote.ApiResult
+import com.example.projetorevisao.data.remote.CitizenBackendApiService
+import com.example.projetorevisao.data.remote.IncidentComment
+import com.example.projetorevisao.data.remote.IncidentTimeline
+import com.example.projetorevisao.data.remote.MyIncident
 import com.example.projetorevisao.data.remote.Guardian
 import com.example.projetorevisao.data.remote.SosApi
 import com.example.projetorevisao.data.repository.IncidentRepository
@@ -81,13 +85,16 @@ enum class IncidentCategory(
 
 }
 
-enum class IncidentStatus(val label: String, val stepIndex: Int) {
-    REPORTADO("Reportado pela Comunidade", 1),
-    EM_ATENDIMENTO("Equipes em Deslocamento / Local", 2),
-    CONTROLADO("Situação Controlada", 3)
+/** Situação do relato. Só quem publicou muda: nenhum órgão público atualiza isso. */
+enum class IncidentStatus(val label: String) {
+    REPORTADO("Relatado por morador"),
+    ENCERRADO("Não está mais acontecendo")
 }
 
 enum class NoticeTone { INFO, SUCCESS, ERROR }
+
+/** Limite do servidor para comentários. */
+const val MAX_COMMENT_LENGTH = 1000
 
 /** Motivos de denúncia (iguais aos aceitos pelo servidor). */
 enum class ReportReason(val label: String) {
@@ -192,6 +199,9 @@ class CitizenViewModel(
 
     var selectedIncidentForDetail by mutableStateOf<IncidentAlert?>(null)
         private set
+
+    /** Declarado antes dos blocos init: o fluxo da sessão pode limpar esta lista logo na criação. */
+    private val _myIncidents = mutableStateListOf<MyIncident>()
 
     var showHeatmapOverlay by mutableStateOf(true)
         private set
@@ -425,9 +435,16 @@ class CitizenViewModel(
     init {
         // Guardiões pertencem à conta: carrega ao entrar e limpa ao sair.
         viewModelScope.launch {
+            var previousEmail: String? = SessionManager.current?.email
             SessionManager.session.collect { session ->
                 currentUserName = session?.name
                 currentUserEmail = session?.email
+                // Entrou ou saiu: recarrega a lista para "Excluir meu relato", confirmações e bloqueios valerem na hora.
+                if (session?.email != previousEmail) {
+                    previousEmail = session?.email
+                    incidentRepository?.let { repository -> launch { runCatching { repository.syncWithServer() } } }
+                    if (session == null) _myIncidents.clear()
+                }
                 if (session != null) {
                     loadGuardians()
                 } else {
@@ -452,6 +469,129 @@ class CitizenViewModel(
 
     fun openIncidentDetail(incident: IncidentAlert?) {
         selectedIncidentForDetail = incident
+        incidentActionMessage = null // aviso de outra tela não aparece no relato errado
+        if (incident != null) loadIncidentDetail(incident.id) else detailComments.clear()
+    }
+
+    // --- Detalhe: linha do tempo e comentários (do servidor) ---
+    val detailComments = mutableStateListOf<IncidentComment>()
+    var detailTimeline by mutableStateOf<IncidentTimeline?>(null)
+        private set
+    var detailCommentsLoading by mutableStateOf(false)
+        private set
+    /** Mensagem honesta quando os comentários não carregam (sem internet, relato expirado…). */
+    var detailCommentsError by mutableStateOf<String?>(null)
+        private set
+    var isSendingComment by mutableStateOf(false)
+        private set
+
+    fun loadIncidentDetail(incidentId: String) {
+        detailComments.clear()
+        detailTimeline = null
+        detailCommentsError = null
+        val alert = _incidents.firstOrNull { it.id == incidentId }
+        if (alert != null && !alert.fromServer) {
+            detailCommentsError = "Os comentários aparecem depois que o relato for enviado ao servidor."
+            return
+        }
+        viewModelScope.launch {
+            detailCommentsLoading = true
+            try {
+                val (result, comments) = CitizenBackendApiService.fetchComments(incidentId)
+                if (selectedIncidentForDetail?.id != incidentId) return@launch
+                when (result) {
+                    is ApiResult.Success -> detailComments.addAll(comments)
+                    is ApiResult.Failure -> detailCommentsError = result.message
+                }
+                detailTimeline = CitizenBackendApiService.fetchTimeline(incidentId).second
+            } finally {
+                detailCommentsLoading = false
+            }
+        }
+    }
+
+    /** Comenta no relato aberto. [onSent] limpa o campo quando der certo. */
+    fun sendComment(incidentId: String, content: String, isAnonymous: Boolean, onSent: () -> Unit) {
+        val text = content.trim()
+        when {
+            !isLoggedIn -> { incidentActionMessage = "Entre na sua conta para comentar."; return }
+            text.isEmpty() -> return
+            text.length > MAX_COMMENT_LENGTH -> { incidentActionMessage = "O comentário pode ter até $MAX_COMMENT_LENGTH caracteres."; return }
+        }
+        viewModelScope.launch {
+            isSendingComment = true
+            try {
+                val (result, comment) = CitizenBackendApiService.postComment(incidentId, text, isAnonymous)
+                when (result) {
+                    is ApiResult.Success -> {
+                        comment?.let { detailComments.add(it) }
+                        onSent()
+                    }
+                    is ApiResult.Failure -> incidentActionMessage =
+                        if (result.isUnauthorized) "Entre na sua conta para comentar." else result.message
+                }
+            } finally {
+                isSendingComment = false
+            }
+        }
+    }
+
+    /** O autor avisa que "não está mais acontecendo". */
+    fun closeOwnIncident(incidentId: String) {
+        val repository = incidentRepository ?: return
+        val alert = (_incidents.firstOrNull { it.id == incidentId } ?: _myIncidents.firstOrNull { it.incident.id == incidentId }?.incident?.toIncidentAlert())
+            ?.takeIf { it.isOwn && it.fromServer } ?: return
+        viewModelScope.launch {
+            when (val result = repository.closeOwn(alert.toEntity())) {
+                is ApiResult.Success -> {
+                    val closed = alert.copy(status = IncidentStatus.ENCERRADO)
+                    if (selectedIncidentForDetail?.id == incidentId) selectedIncidentForDetail = closed
+                    val index = _myIncidents.indexOfFirst { it.incident.id == incidentId }
+                    if (index >= 0) _myIncidents[index] = _myIncidents[index].let { it.copy(incident = it.incident.copy(status = "ENCERRADO")) }
+                    incidentActionMessage = "Marcado como encerrado. O relato continua no mapa até completar 24 h."
+                }
+                is ApiResult.Failure -> incidentActionMessage =
+                    if (result.isUnauthorized) "Entre na sua conta para encerrar o relato." else result.message
+            }
+        }
+    }
+
+    // --- Meus relatos (só as últimas 24 h, como o mapa) ---
+    val myIncidents: List<MyIncident> get() = _myIncidents
+    var myIncidentsLoading by mutableStateOf(false)
+        private set
+    var myIncidentsError by mutableStateOf<String?>(null)
+        private set
+
+    fun loadMyIncidents() {
+        if (!isLoggedIn) { _myIncidents.clear(); return }
+        viewModelScope.launch {
+            myIncidentsLoading = true
+            myIncidentsError = null
+            try {
+                val (result, list) = CitizenBackendApiService.fetchMyIncidents()
+                when (result) {
+                    is ApiResult.Success -> { _myIncidents.clear(); _myIncidents.addAll(list) }
+                    is ApiResult.Failure -> myIncidentsError = result.message
+                }
+            } finally {
+                myIncidentsLoading = false
+            }
+        }
+    }
+
+    /** Abre o relato no Início (ex.: "Ver no mapa" a partir dos Vídeos ou de Meus relatos). */
+    var focusIncidentOnHome by mutableStateOf<String?>(null)
+        private set
+
+    fun showIncidentOnMap(incidentId: String) {
+        focusIncidentOnHome = incidentId
+    }
+
+    fun consumeHomeFocus(): IncidentAlert? {
+        val id = focusIncidentOnHome ?: return null
+        focusIncidentOnHome = null
+        return _incidents.firstOrNull { it.id == id }
     }
 
     fun toggleHeatmap() {
@@ -523,11 +663,13 @@ class CitizenViewModel(
     /** Exclui um relato da própria pessoa (servidor + aparelho). */
     fun deleteOwnIncident(incidentId: String) {
         val repository = incidentRepository ?: return
-        val alert = _incidents.firstOrNull { it.id == incidentId && it.isOwn } ?: return
+        val alert = (_incidents.firstOrNull { it.id == incidentId } ?: _myIncidents.firstOrNull { it.incident.id == incidentId }?.incident?.toIncidentAlert())
+            ?.takeIf { it.isOwn } ?: return
         viewModelScope.launch {
             when (val result = repository.deleteOwn(alert.toEntity())) {
                 is ApiResult.Success -> {
                     if (selectedIncidentForDetail?.id == incidentId) selectedIncidentForDetail = null
+                    _myIncidents.removeAll { it.incident.id == incidentId }
                     showLocalNotice(result.message ?: "Relato excluído.", NoticeTone.SUCCESS)
                 }
                 is ApiResult.Failure -> incidentActionMessage =
@@ -547,15 +689,25 @@ class CitizenViewModel(
         description: String,
         address: String,
         isAnonymous: Boolean,
-        attachments: List<android.net.Uri> = emptyList()
+        attachments: List<android.net.Uri> = emptyList(),
+        /** Ponto escolhido no mapa do Relatar; sem ele, a posição atual da pessoa. */
+        latitude: Double? = null,
+        longitude: Double? = null,
+        neighborhood: String? = null
     ) {
+        val lat = latitude ?: userLatitude
+        val lon = longitude ?: userLongitude
+        if (lat == null || lon == null) {
+            showLocalNotice("Marque no mapa onde aconteceu para enviar o relato.", NoticeTone.ERROR)
+            return
+        }
         val newAlert = IncidentAlert(
             id = "inc-${System.currentTimeMillis()}",
             category = category,
             title = title.ifBlank { "Ocorrência reportada: ${category.label}" },
-            description = description.ifBlank { "Sem descrição." },
+            description = description.trim(), // opcional desde a Fase 2: vazio não vira texto inventado
             address = address.ifBlank { "Próximo a $areaLabel" },
-            neighborhood = areaLabel,
+            neighborhood = neighborhood?.takeIf { it.isNotBlank() } ?: areaLabel,
             distanceMeters = 0,
             timeAgo = "Agora mesmo",
             verified = false,
@@ -567,8 +719,8 @@ class CitizenViewModel(
             isAnonymous = isAnonymous,
             mapXFraction = 0.48f,
             mapYFraction = 0.42f,
-            latitude = userLatitude ?: -23.6596,
-            longitude = userLongitude ?: -46.7681,
+            latitude = lat,
+            longitude = lon,
             aiSafetyRecommendation = "Este relato não é enviado à polícia. Em perigo, ligue 190.",
             userConfirmed = false,
             createdAtEpochMs = System.currentTimeMillis(),
@@ -582,6 +734,16 @@ class CitizenViewModel(
     var isSubmittingReport by mutableStateOf(false)
         private set
 
+    /** Resultado do último envio, para o Relatar fechar e o app mostrar "Relato publicado · Desfazer". */
+    data class ReportSubmission(val sent: Boolean, val message: String, val incidentId: String?)
+
+    var lastReportSubmission by mutableStateOf<ReportSubmission?>(null)
+        private set
+
+    fun consumeReportSubmission() {
+        lastReportSubmission = null
+    }
+
     private fun submitIncident(incident: IncidentAlert, attachments: List<android.net.Uri>) {
         val repository = incidentRepository ?: return
         viewModelScope.launch {
@@ -589,8 +751,10 @@ class CitizenViewModel(
             localNoticeTone = NoticeTone.INFO
             localDataNotice = if (attachments.isNotEmpty()) "Enviando relato e ${attachments.size} anexo(s)…" else "Enviando relato…"
             var tone = NoticeTone.ERROR
+            var sentId: String? = null
             localDataNotice = try {
                 val result = repository.submitNew(incident.toEntity(), attachments)
+                if (result.outcome == SubmitOutcome.SENT) sentId = result.incidentId
                 val attachmentNote = when {
                     result.failedAttachments == 0 -> ""
                     result.attachmentError != null -> " ${result.failedAttachments} anexo(s) não foram enviados: ${result.attachmentError}"
@@ -598,7 +762,7 @@ class CitizenViewModel(
                 }
                 if (result.outcome == SubmitOutcome.SENT && result.failedAttachments == 0) tone = NoticeTone.SUCCESS
                 when (result.outcome) {
-                    SubmitOutcome.SENT -> "Relato enviado. Ele já aparece para outras pessoas da região.$attachmentNote"
+                    SubmitOutcome.SENT -> "Relato publicado. Ele já aparece para outras pessoas da região.$attachmentNote"
                     SubmitOutcome.SAVED_LOCALLY_LOGIN_REQUIRED -> "Relato salvo só neste aparelho. Entre na sua conta para enviá-lo."
                     SubmitOutcome.SAVED_LOCALLY_OFFLINE -> "Sem conexão: o relato ficou salvo só neste aparelho."
                     SubmitOutcome.SAVED_LOCALLY_REJECTED -> "O servidor recusou o relato. Ele ficou salvo só neste aparelho."
@@ -609,6 +773,7 @@ class CitizenViewModel(
                 "O relato não pôde ser gravado no aparelho. Tente novamente."
             }
             localNoticeTone = tone
+            lastReportSubmission = ReportSubmission(sentId != null, localDataNotice.orEmpty(), sentId)
             isSubmittingReport = false
         }
     }
@@ -642,9 +807,10 @@ private fun parseMedia(raw: String): List<IncidentMedia> = raw.lines().mapNotNul
     if (url.isBlank()) null else IncidentMedia(url, isVideo = kind == "video")
 }
 
-private fun IncidentEntity.toIncidentAlert(): IncidentAlert? {
+internal fun IncidentEntity.toIncidentAlert(): IncidentAlert? {
     val parsedCategory = runCatching { IncidentCategory.valueOf(category) }.getOrNull() ?: return null
-    val parsedStatus = runCatching { IncidentStatus.valueOf(status) }.getOrNull() ?: return null
+    // Status antigo ou desconhecido não some da tela: conta como relatado.
+    val parsedStatus = runCatching { IncidentStatus.valueOf(status) }.getOrNull() ?: IncidentStatus.REPORTADO
     return IncidentAlert(
         id, parsedCategory, customBadgeTitle, title, description, address, neighborhood,
         distanceMeters, timeAgo, verified, confirmations, commentsCount, sharesCount,

@@ -74,7 +74,7 @@ fun CitizenAppTopBar(
                 .padding(start = 8.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (currentScreen == "sos" || currentScreen == "profile/edit") {
+            if (currentScreen == "sos" || currentScreen == "profile/edit" || currentScreen == "profile/reports") {
                 IconButton(onClick = onBack) {
                     Icon(CitizenIcons.ArrowBack, contentDescription = "Voltar", tint = MaterialTheme.colorScheme.onSurface)
                 }
@@ -105,6 +105,7 @@ fun CitizenAppTopBar(
                             "sos" -> "Emergência"
                             "profile" -> "Perfil"
                             "profile/edit" -> "Editar perfil"
+                            "profile/reports" -> "Meus relatos"
                             else -> "Rede Cidadã"
                         },
                         style = MaterialTheme.typography.titleLarge,
