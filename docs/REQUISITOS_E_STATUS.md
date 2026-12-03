@@ -21,7 +21,7 @@ Comparação com a proposta do trabalho final ("Trabalho Final — o seu app, ma
 | README.md (0,5) | ✅ Atendido | Estado atual, capturas reais, arquitetura, requisitos, execução, testes e persistência. |
 | Relatório técnico de 3 a 6 páginas (0,5) | ✅ Atendido | `docs/Relatorio_Tecnico_Rede_Cidada.docx` e `.pdf`, 5 páginas, com a justificativa do Room. |
 | Diário de IA consolidado (0,5) | ⚠️ Falta a sua parte | `docs/DIARIO_IA.md` cobre 19/08 a 03/12. **Preencher a seção "5. Minha revisão" antes da defesa.** |
-| APK ou AAB assinado + ícone (0,5) | ✅ Atendido | AAB 1.0.1 assinado com a chave de upload (aceito pela Play Store); ícone 512 × 512 px em `loja/icone-512.png`. |
+| APK ou AAB assinado + ícone (0,5) | ✅ Atendido | APK 1.0.1 assinado em `entrega/RedeCidada-1.0.1.apk`; AAB 1.0.1 com a mesma chave de upload, aceito pela Play Store; ícone 512 × 512 px em `loja/icone-512.png`. |
 | Bônus: publicação real (+0,5) | ✅ Atendido | Google Play, teste fechado aprovado em 03/12/2026. |
 
 ## 3. Qualidade verificada

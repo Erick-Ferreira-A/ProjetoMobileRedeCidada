@@ -44,11 +44,34 @@
 - Não foram delegados à IA: digitar senhas, aceitar termos, pagar serviços e decidir publicar ou enviar para revisão.
 - Regras seguidas: não versionar segredos; não rotular dado de demonstração como "ao vivo" ou "oficial"; testar antes de mesclar (`:app:testDebugUnitTest` e `:server:test`).
 
-## 5. Minha revisão (completar antes da defesa)
+## 5. Minha revisão
 
-Preencha com as suas palavras: estas respostas podem ser cobradas na defesa.
+**1. Uma parte do código que eu entendi bem e sei explicar linha a linha.**
+O caminho de um relato novo. No formulário (`ReportIncidentSheet.kt`), a validação impede publicar sem título, endereço ou descrição. O `CitizenViewModel` chama o `IncidentRepository.submitNew`, que primeiro grava o relato no Room (`dao.upsert`) e só depois envia ao servidor. Se o envio der certo, o repositório apaga a cópia local e grava a versão do servidor, que tem outro id (`deleteById` + `upsert`), para não duplicar. A tela não precisa ser avisada: o DAO devolve um `Flow` (`observeAll`), o ViewModel coleta esse `Flow` e a lista `incidents` é recalculada sozinha.
 
-1. Uma parte do código que eu entendi bem e sei explicar linha a linha:
-2. Uma sugestão da IA que eu recusei ou corrigi, e por quê:
-3. O que eu mudaria se precisasse ordenar a lista de relatos (ou outra mudança de requisito):
-4. O que eu aprendi sobre Room, Ktor e MVVM neste projeto:
+**2. Uma sugestão da IA que eu recusei ou corrigi, e por quê.**
+- Na auditoria das políticas da Play (01/12) apareceram dois problemas em código gerado antes:
+  - quando a consulta de clima falhava, o app mostrava um clima "padrão" inventado;
+  - existia um painel "SSP-SP" com números fixos.
+
+  Os dois iam contra a regra do projeto de não apresentar dado de demonstração como real. Mandei remover: hoje, sem resposta, aparece "Clima indisponível", e o painel saiu do código (PR #11).
+- Também decidi desativar CPF/RG no cadastro. A política de privacidade diz que não coletamos documentos, e manter os campos seria contraditório.
+- Uma tentativa de publicar o servidor por linha de comando foi bloqueada. Preferi o deploy automático do Railway a partir do GitHub, porque fica registrado no histórico.
+
+**3. O que eu mudaria se precisasse ordenar a lista de relatos.**
+Em `CitizenViewModel.kt`, no `val incidents`, depois do `.map { … }`:
+- por distância: `.sortedBy { it.distanceMeters }`;
+- por confirmações: `.sortedByDescending { it.confirmations }`.
+
+Por data, a lista já vem ordenada do banco (`ORDER BY createdAtEpochMs DESC` no `IncidentDao`). A tela não muda, porque ela só lê `incidents`. Se o requisito fosse um campo novo no relato, eu mexeria em:
+- `IncidentEntity`, com uma nova migração do Room;
+- `IncidentAlert`;
+- o formulário;
+- uma migração Flyway no servidor.
+
+**4. O que eu aprendi sobre Room, Ktor e MVVM neste projeto.**
+- **Room:** não é só "salvar no celular". Ele é o cache offline: o app abre mostrando o que já tinha e grava o relato antes de ter internet. Toda mudança de tabela precisa de migração, senão quem já tem o app perde os dados ou o app fecha.
+- **Ktor:** a rede sempre pode falhar. Por isso toda chamada passa pelo `BackendHttp`, com tempo limite, e devolve `ApiResult` (sucesso ou falha), o que obriga a tratar o erro. Quando o token expira (401), ele renova uma vez só, protegido por um `Mutex`.
+- **MVVM:** a tela só desenha e chama ações; o estado e as regras ficam no ViewModel. Isso permitiu testar as regras sem abrir o app e trocar a origem dos dados (do protótipo fixo para o servidor real) sem reescrever as telas.
+
+> Rascunho escrito com ajuda da IA a partir do histórico do projeto e revisado por mim antes da defesa.

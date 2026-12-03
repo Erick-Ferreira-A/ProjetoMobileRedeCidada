@@ -98,6 +98,7 @@ relay-artesp/                # intermediário em São Paulo para a API da ARTESP
 
 - [Checklist dos requisitos e pendências](docs/REQUISITOS_E_STATUS.md)
 - [Roteiro da defesa individual](docs/defesa_individual.md)
+- [APK assinado (versão 1.0.1)](entrega/RedeCidada-1.0.1.apk): para instalar direto no aparelho. Se o app já estiver instalado pela Play Store, desinstale antes, porque a assinatura é diferente
 - [Diário de uso de IA](docs/DIARIO_IA.md)
 - [Relatório técnico em DOCX](docs/Relatorio_Tecnico_Rede_Cidada.docx) e [em PDF](docs/Relatorio_Tecnico_Rede_Cidada.pdf)
 - [Respostas do Play Console](PLAY_CONSOLE_RESPOSTAS.md)
